@@ -28,7 +28,7 @@ Flux = "0.16"
 Functors = "0.4.11, 0.5"
 LinearAlgebra = "1.10, 1.11"
 # 0.4.13 rebuilds models from Tracker arrays with doubly tracked weights, which breaks DeepBSDE
-Optimisers = "0.4.9 - 0.4.12"
+Optimisers = "0.4.0 - 0.4.12"
 PrecompileTools = "1.2.1"
 Random = "1.10, 1.11"
 SafeTestsets = "0.1"
