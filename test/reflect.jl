@@ -92,5 +92,21 @@ end
         @test HighDimPDE._reflect(copy.(args)...) ≈ HighDimPDE._reflect_outs(copy.(args)...)
         @test HighDimPDE._reflect_GPU(copy.(args)...) ≈ HighDimPDE._reflect_outs(copy.(args)...)
     end
-    
+
+    overshoot = nextfloat(1.0)
+    cases = (
+        ("one-ULP overshoot", [0.0], [overshoot], -1.0, 1.0, [2.0 - overshoot]),
+        (
+            "simultaneous multi-crossing batch", zeros(2, 2), [7.0 -10.25; -7.0 10.25],
+            -1.0, 1.0, [-1.0 0.25; 1.0 -0.25],
+        ),
+        ("integer inputs", [0, 0], [2, 1], -1, 1, [0, 1]),
+        ("mixed bounds", [0.0], [2.0], -1, 1.0, [0.0]),
+    )
+    @testset "$name" for (name, a, b, lower, upper, expected) in cases
+        a_before, b_before = copy(a), copy(b)
+        @test HighDimPDE._reflect_outs(a, b, lower, upper) == expected
+        @test a == a_before
+        @test b == b_before
+    end
 end
