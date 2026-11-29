@@ -666,3 +666,34 @@ end
         @test e_l2 < 0.1
     end
 end
+
+@testset "DeepSplitting - SDE ensemble matches batched Euler–Maruyama" begin
+    x0 = Float32[0.25, 0.5]
+    dt = 0.25f0
+    tspan = (0.375f0, 1.125f0)
+    p = Float32[0.25, 0.4]
+    μ(x, p, t) = p .* x .+ 1.25f0 * t
+    σ(x, p, t) = 0.125f0 .+ 0.0625f0 .* x
+    g(x) = sum(abs2, x; dims = 1)
+    f(y, z, uy, uz, duy, duz, p, t) = zero(uy)
+    # The drift pushes at least one step past a boundary in the reflected case.
+    boundaries = [zeros(Float32, 2), ones(Float32, 2)]
+    x0_sample = UniformSampling(Float32[0.25, 0.5], Float32[0.5, 0.75])
+    alg = DeepSplitting(Dense(Float32[0.5 -0.25], Float32[0.125]))
+
+    for (batch_size, neumann_bc) in ((1, nothing), (4, boundaries))
+        prob = PIDEProblem(μ, σ, x0, tspan, g, f; p, x0_sample, neumann_bc)
+        Random.seed!(93)
+        reference = solve(prob, alg, dt; batch_size, maxiters = 2, abstol = 0)
+        Random.seed!(93)
+        ensemble = solve(prob, alg, dt; batch_size, maxiters = 2, abstol = 0, sde_ensemble = true)
+
+        @test length(ensemble.ts) == length(reference.ts) == 4
+        @test length.(ensemble.losses) == length.(reference.losses) == [1, 2, 2, 1]
+        @test ensemble.us ≈ reference.us
+        @test all(isapprox.(ensemble.losses, reference.losses))
+    end
+
+    prob = PIDEProblem(μ, σ, x0, tspan, g, f; p)
+    @test_throws ArgumentError solve(prob, alg, dt; use_cuda = true, sde_ensemble = true)
+end

@@ -65,6 +65,7 @@ In `HighDimPDE.jl` the right parameter combination $\theta$ is found by iterativ
       - `maxiters`: the number of iterations for minimizing the loss function
       - `abstol`: the absolute tolerance for the loss function
       - `use_cuda`: if you have a Nvidia GPU, recommended.
+      - `sde_ensemble`: set to `true` to use a serial CPU ensemble with one Euler–Maruyama trajectory per sample. Use this option when drift and diffusion can operate on a single state column.
 
 ## Solving point-wise or on a hypercube
 

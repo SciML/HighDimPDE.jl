@@ -5,10 +5,11 @@ module HighDimPDE
 import DocStringExtensions
 using DocStringExtensions: SIGNATURES, TYPEDSIGNATURES
 using SciMLBase: AbstractODEAlgorithm, AbstractODEProblem, AbstractSciMLProblem,
-    EnsembleProblem, EnsembleSerial, EnsembleThreads, SDEProblem
+    DiscreteCallback, EnsembleProblem, EnsembleSerial, EnsembleThreads, SDEProblem,
+    savevalues!, successful_retcode
 import SciMLBase: remake, solve
 import SciMLSensitivity
-using StochasticDiffEq: EM
+using StochasticDiffEq: EM, NoiseGrid
 using Statistics: mean
 import Flux
 using Flux: cpu, gpu
