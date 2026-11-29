@@ -93,15 +93,23 @@ end
     _reflect_outs(a, b, s, e)
 
 Reflect each coordinate of `b` into `[s, e]` without modifying either input.
-Throws `ArgumentError` unless the inputs are finite, `s < e`, and `a` lies in the interval.
+The bounds must be `Integer` or `AbstractFloat` values. A floating-point result
+type must represent both bounds exactly. Throws `ArgumentError` for unsupported
+bounds, non-finite inputs, `s >= e`, a start outside the interval, or a result
+that rounds outside it.
 """
-function _reflect_outs(a, b, s::Real, e::Real)
+function _reflect_outs(a, b, s, e)
+    s isa Union{Integer, AbstractFloat} && e isa Union{Integer, AbstractFloat} ||
+        throw(ArgumentError("reflection bounds must be Integer or AbstractFloat values"))
     isfinite(s) && isfinite(e) && s < e || throw(ArgumentError("reflection requires finite bounds with s < e"))
     all(x -> s <= x <= e, a) || throw(ArgumentError("a must lie in the reflection interval"))
     size(a) == size(b) ? nothing : error("a not same dim as b")
 
     T = promote_type(eltype(a), eltype(b), typeof(s), typeof(e))
     result_type = T <: Union{Integer, Rational} ? promote_type(T, BigInt) : T
+    if result_type <: AbstractFloat && !(result_type(s) == s && result_type(e) == e)
+        throw(ArgumentError("reflection bounds must be exactly representable as $result_type"))
+    end
 
     # Preserve the wall offset even when the endpoint is much larger than the interval.
     lower, upper = Rational{BigInt}(s), Rational{BigInt}(e)
@@ -109,12 +117,15 @@ function _reflect_outs(a, b, s::Real, e::Real)
     period = 2 * width
     return map(b) do x
         isfinite(x) || throw(ArgumentError("b must contain only finite values"))
-        if s <= x <= e
-            return convert(result_type, x)
+        result = if s <= x <= e
+            convert(result_type, x)
+        else
+            offset = mod(Rational{BigInt}(x) - lower, period)
+            reflected = offset <= width ? lower + offset : upper - (offset - width)
+            _rounded_reflection(result_type, reflected)
         end
-        offset = mod(Rational{BigInt}(x) - lower, period)
-        reflected = offset <= width ? lower + offset : upper - (offset - width)
-        return _rounded_reflection(result_type, reflected)
+        s <= result <= e || throw(ArgumentError("reflection result rounds outside the interval as $result_type"))
+        return result
     end
 end
 
