@@ -89,102 +89,48 @@ function _reflect_GPU(a, b, s::Real, e::Real)
     return b
 end
 
-function _out_indices(b, s::Real, e::Real)
-    out1 = findall(b .< s)
-    out2 = findall(b .> e)
-    out = vcat(out1, out2)
-    return out1, out2, out
-end
-
-
 """
-    _rtemp_lower!(rtemp, a, b, s, out_lower)
-Update slice of `rtemp` corresponding to the lower boundary `s`.
+    _reflect_outs(a, b, s, e)
+
+Reflect each coordinate of `b` into `[s, e]` without modifying either input.
+Throws `ArgumentError` unless the inputs are finite, `s < e`, and `a` lies in the interval.
 """
-function _rtemp_lower!(rtemp, a, b, s, out_lower)
-    for i in 1:length(out_lower)
-        idx = out_lower[i]
-        rtemp[i] = @. (s - a[idx]) / (b[idx] - a[idx])
-    end
-end
-
-"""
-    _rtemp_lower!(rtemp, a, b, e, out_upper, offset)
-Update slice of `rtemp` corresponding to the upper boundary `e`.
-NOTE: An offset needs to be provided, corresponding to the number of dimensions where `b` is below the lower boundary.
-(SEE `rtemp_lower!`).
-"""
-function _rtemp_upper!(rtemp, a, b, e, out_upper, offset)
-    for i in 1:length(out_upper)
-        idx = out_upper[i]
-        rtemp[i + offset] = @. (e - a[idx]) / (b[idx] - a[idx])
-    end
-end
-
-
-"""
-    _discard_reflected_out_index!(out, out1, out2, rmin_idx)
-Checks if `b[n_idx]` (which corresponds to `out[rmin_idx]`) is within the specified boundary `[s, e]` after reflection along dimension `n_idx`.
-The corresponding `out`-indices are removed before iterating the reflection.
-"""
-function _discard_reflected_out_index!(out, out1, out2, rmin_idx)
-    offset = length(out1)
-    if rmin_idx <= offset
-        deleteat!(out1, rmin_idx)
-        deleteat!(out, rmin_idx)
-    else
-        deleteat!(out2, rmin_idx - offset)
-        deleteat!(out, rmin_idx)
-    end
-end
-
-
-function _swap_boundary_outs!(out1, out2, n_idx, rmin_idx)
-    offset = length(out1)
-    # Should occur after reflecting OUT-OF-BOUNDS, where
-    # dimension `n_idx` is assigned to other `out`-vector
-    # for next reflection.
-    if rmin_idx <= offset
-        deleteat!(out1, rmin_idx)
-        push!(out2, n_idx)
-    else
-        deleteat!(out2, rmin_idx - offset)
-        push!(out1, n_idx)
-    end
-end
-
 function _reflect_outs(a, b, s::Real, e::Real)
-    all((a .>= s) .& (a .<= e)) ? nothing : error("a = $a not in hypercube")
+    isfinite(s) && isfinite(e) && s < e || throw(ArgumentError("reflection requires finite bounds with s < e"))
+    all(x -> s <= x <= e, a) || throw(ArgumentError("a must lie in the reflection interval"))
     size(a) == size(b) ? nothing : error("a not same dim as b")
 
-    T = float(promote_type(eltype(a), eltype(b), typeof(s), typeof(e)))
-    a, b = T.(a), T.(b)
-    s, e = T(s), T(e)
+    T = promote_type(eltype(a), eltype(b), typeof(s), typeof(e))
+    result_type = T <: Union{Integer, Rational} ? promote_type(T, BigInt) : T
 
-    # Initialize vectors of indices corresponding to dim of trajectories out of bounds
-    out1, out2, out = _out_indices(b, s, e)
-    rtemp = Vector{T}(undef, length(out))
-    while length(out) > 0
-        # TODO: Preallocate rtemp once, then remove elements with deleteat!(rtemp, rmin_idx)
-        _rtemp_lower!(rtemp, a, b, s, out1)
-        _rtemp_upper!(rtemp, a, b, e, out2, length(out1))
-
-        rmin, rmin_idx = findmin(rtemp)
-        n_idx = out[rmin_idx]
-        face = rmin_idx <= length(out1) ? s : e
-        @. a += (b - a) * rmin
-        a[n_idx] = face
-        b[n_idx] = face - (b[n_idx] - face)
-        if s <= b[n_idx] <= e
-            # Within boundary after reflection, can reduce number of reflecting dimensions.
-            _discard_reflected_out_index!(out, out1, out2, rmin_idx)
-            deleteat!(rtemp, rmin_idx)
-        else
-            # Reflected outside boundary, need to move element between out1 and out2
-            # TODO: Reassign out-indices manually via _swap_boundary_outs!, for now, just recompute out-indices.
-            # _swap_boundary_outs!(out1, out2, n_idx, rmin_idx)
-            out1, out2, out = _out_indices(b, s, e)
+    # Preserve the wall offset even when the endpoint is much larger than the interval.
+    lower, upper = Rational{BigInt}(s), Rational{BigInt}(e)
+    width = upper - lower
+    period = 2 * width
+    return map(b) do x
+        isfinite(x) || throw(ArgumentError("b must contain only finite values"))
+        if s <= x <= e
+            return convert(result_type, x)
         end
+        offset = mod(Rational{BigInt}(x) - lower, period)
+        reflected = offset <= width ? lower + offset : upper - (offset - width)
+        return _rounded_reflection(result_type, reflected)
     end
-    return b
+end
+
+_rounded_reflection(T, x) = convert(T, x)
+
+function _rounded_reflection(::Type{T}, x::Rational{BigInt}) where {T <: Union{Float16, Float32, Float64}}
+    iszero(x) && return zero(T)
+    n, d = numerator(x), denominator(x)
+    magnitude = abs(n)
+    power = ndigits(magnitude; base = 2) - ndigits(d; base = 2)
+    below_power = power < 0 ? (magnitude << -power) < d : magnitude < (d << power)
+    if below_power
+        power -= 1
+    end
+    # Round the exact significand at the result type's spacing, including subnormal values.
+    shift = max(power, exponent(floatmin(T))) - (precision(T) - 1)
+    scaled = shift < 0 ? (n << -shift) // d : n // (d << shift)
+    return ldexp(T(round(BigInt, scaled)), shift)
 end

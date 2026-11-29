@@ -113,7 +113,7 @@ end
     end
 
     overshoot = nextfloat(1.0)
-    k = 2^53
+    k = Int64(2)^53
     cases = (
         ("one-ULP overshoot", [0.0], [overshoot], -1.0, 1.0, [2.0 - overshoot]),
         ("outward step from both walls", [-1.0, 1.0], [-overshoot, overshoot], -1.0, 1.0, [overshoot - 2.0, 2.0 - overshoot]),
@@ -141,4 +141,15 @@ end
     end
 
     @test HighDimPDE._reflect_outs([0.0], [1.0e20], -1.0, 1.0) == [0.0]
+
+    @testset "floating point result precision" begin
+        setprecision(BigFloat, 24) do
+            for T in (Float16, Float32, Float64)
+                lower, upper = zero(T), one(T)
+                tiny = nextfloat(lower)
+                b = [nextfloat(upper), -tiny]
+                @test HighDimPDE._reflect_outs([upper, lower], b, lower, upper) == [T(2) - b[1], tiny]
+            end
+        end
+    end
 end
