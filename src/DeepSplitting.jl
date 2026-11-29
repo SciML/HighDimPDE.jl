@@ -61,7 +61,7 @@ Returns a `PIDESolution` object.
 - `verbose_rate` : rate for printing training information (every `verbose_rate` iterations).
 - `use_cuda` : set to `true` to use CUDA.
 - `cuda_device` : integer, to set the CUDA device used in the training, if `use_cuda == true`.
-- Set `sde_ensemble = true` to use a CPU Euler–Maruyama ensemble for the training trajectories. Drift and diffusion must act independently on each state column. The default evaluates them on the whole batch.
+- Set `sde_ensemble = true` to use a CPU Euler–Maruyama ensemble for the training trajectories. Evaluating any state column on its own with the same `p` and `t` must give the drift and diffusion values that column receives in the batch. Use the default for coefficients that depend on batch position or other samples.
 """
 function solve(
         prob::Union{PIDEProblem, ParabolicPDEProblem},
