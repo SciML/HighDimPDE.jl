@@ -240,20 +240,25 @@ function _deep_splitting_ensemble!(y0, y1, dWall, μ, σ, p, dt, ts, neumann_bc)
     steps = size(dWall, 3)
     # The solver clock counts Euler steps independently of state precision and
     # the PDE grid spacing, which is adjusted by eps(T).
-    end_time = Float64(steps)
-    previous_time = end_time - 1.0
-    pde_time(s) = ts[max(1, length(ts) - 1 - round(Int, s))]
-    drift!(du, u, p, s) = reshape(du, :, 1) .= μ(reshape(u, :, 1), p, pde_time(s)) .* dt
-    diffusion!(du, u, p, s) = reshape(du, :, 1) .= σ(reshape(u, :, 1), p, pde_time(s)) .* sqrt(dt)
+    previous_time = steps - 1
+    pde_time(s) = ts[max(1, length(ts) - 1 - s)]
+    function scaled_coefficient(coefficient, u, p, s, scale)
+        column = reshape(u, :, 1)
+        values = coefficient(column, p, pde_time(s))
+        return vec(broadcast((value, _) -> value * scale, values, column))
+    end
+    # Out-of-place coefficients preserve their precision until EM writes the next state.
+    drift(u, p, s) = scaled_coefficient(μ, u, p, s, dt)
+    diffusion(u, p, s) = scaled_coefficient(σ, u, p, s, sqrt(dt))
     # The supplied noise determines each path. Solver setup must leave the training RNG alone.
-    sde = SDEProblem(drift!, diffusion!, y1[:, 1], (0.0, end_time), p; seed = UInt64(1))
+    sde = SDEProblem(drift, diffusion, y1[:, 1], (0, steps), p; seed = UInt64(1))
 
     function trajectory(sde, ctx)
         i = ctx.sim_id
         # Supply the increments directly so small draws survive cancellation in
         # cumulative Wiener values. Fixed unit steps need no Brownian bridge.
         function increment!(out, noise, h, u, p, s, rng)
-            step = round(Int, s) + 1
+            step = s + 1
             if step <= steps
                 copyto!(out, @view dWall[:, i, step])
             else
@@ -262,7 +267,7 @@ function _deep_splitting_ensemble!(y0, y1, dWall, μ, σ, p, dt, ts, neumann_bc)
             return nothing
         end
         u0 = y1[:, i]
-        noise = SimpleNoiseProcess{true}(0.0, zero(u0), nothing, increment!, nothing; save_everystep = false)
+        noise = SimpleNoiseProcess{true}(0, zero(u0), nothing, increment!, nothing; save_everystep = false)
         return remake(sde; u0, noise)
     end
 
@@ -288,8 +293,8 @@ function _deep_splitting_ensemble!(y0, y1, dWall, μ, σ, p, dt, ts, neumann_bc)
     # Evaluate both coefficients at the previous state, as in the batched step.
     sim = solve(
         ensemble, EM(false), EnsembleSerial(); trajectories = size(y1, 2),
-        dt = 1.0, adaptive = false, callback, save_everystep = false,
-        saveat = !reflect_boundary && steps > 1 ? [previous_time] : Float64[],
+        dt = 1, adaptive = false, callback, save_everystep = false,
+        saveat = !reflect_boundary && steps > 1 ? [previous_time] : Int[],
         save_start = steps == 1, save_end = !reflect_boundary, save_noise = false
     )
     for (i, (previous, state)) in enumerate(sim.u)

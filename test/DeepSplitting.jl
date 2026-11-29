@@ -732,3 +732,35 @@ end
     @test only(previous16) == 1
     @test only(state16) == 2
 end
+
+@testset "DeepSplitting - SDE ensemble endpoint arithmetic" begin
+    zero_coefficient(x, p, t) = 0.0f0
+    wide_coefficient(x, p, t) = -99999999.0
+    increments = ones(Float32, 1, 1, 1)
+    previous = zeros(Float32, 1, 1)
+    state = similar(previous)
+    for (drift, diffusion) in ((wide_coefficient, zero_coefficient), (zero_coefficient, wide_coefficient))
+        state .= 100000000.0f0
+        HighDimPDE._deep_splitting_ensemble!(
+            previous, state, increments, drift, diffusion, nothing, 1.0f0, 0:1, nothing
+        )
+        @test only(state) == 1.0f0
+    end
+
+    narrow_drift(x, p, t) = 100000000.0f0
+    wide_diffusion(x, p, t) = -100000000.0
+    state .= 1.0f0
+    HighDimPDE._deep_splitting_ensemble!(
+        previous, state, increments, narrow_drift, wide_diffusion, nothing, 1.0f0, 0:1, nothing
+    )
+    @test only(state) == 0.0f0
+
+    reflect_drift(x, p, t) = 0.5f0
+    state .= 0.875f0
+    HighDimPDE._deep_splitting_ensemble!(
+        previous, state, zeros(Float32, 1, 1, 2), reflect_drift, zero_coefficient,
+        nothing, 1.0f0, 0:2, [Float32[0], Float32[1]]
+    )
+    @test only(previous) == 0.625f0
+    @test only(state) == 0.875f0
+end
