@@ -138,6 +138,15 @@ end
         @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [NaN], -1.0, 1.0)
         @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [1.0], 0.0, 0.0)
         @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [Inf], -1.0, 1.0)
+        @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [4.0], 0.0, π)
+        @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [0.25], 0.0, 1 // 2)
+    end
+
+    @testset "exactly representable bounds" begin
+        a = [Float64(k + 2)]
+        @test_throws ArgumentError HighDimPDE._reflect_outs(a, [k + 1], k + 1, k + 2)
+        @test_throws ArgumentError HighDimPDE._reflect_outs(a, [k + 3], k + 1, k + 2)
+        @test HighDimPDE._reflect_outs([a[1], a[1]], [k + 1, k + 3], big(k + 1), k + 2) == [k + 1, k + 1]
     end
 
     @test HighDimPDE._reflect_outs([0.0], [1.0e20], -1.0, 1.0) == [0.0]
