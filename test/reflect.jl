@@ -84,23 +84,45 @@ if CUDA.functional()
 end
 
 @testset "CPU index reflect methods" begin
+    rng = MersenneTwister(3)
     d = 1000
-    X0 = fill(0.0f0,d)
-    X1 = X0 + randn(d)
+    X0 = fill(0.0f0, d)
+    X1 = X0 + randn(rng, d)
     @testset "test equivalence of index with cpu/gpu" begin
         args = (X0, X1, -1, 1)
         @test HighDimPDE._reflect(copy.(args)...) ≈ HighDimPDE._reflect_outs(copy.(args)...)
         @test HighDimPDE._reflect_GPU(copy.(args)...) ≈ HighDimPDE._reflect_outs(copy.(args)...)
     end
 
+    @testset "coordinate-wise comparison" begin
+        function reflected_coordinate(x, lower, upper)
+            x = BigFloat(x)
+            while x < lower || x > upper
+                wall = x < lower ? lower : upper
+                x = 2 * wall - x
+            end
+            return Float64(x)
+        end
+
+        @test HighDimPDE._reflect_outs(X0, X1, -1, 1) ≈ reflected_coordinate.(X1, -1, 1)
+
+        lower, upper = -1.25, 0.75
+        a = lower .+ (upper - lower) .* rand(rng, 4, 8)
+        b = 6 .* randn(rng, size(a))
+        @test HighDimPDE._reflect_outs(a, b, lower, upper) ≈ reflected_coordinate.(b, lower, upper)
+    end
+
     overshoot = nextfloat(1.0)
+    k = 2^53
     cases = (
         ("one-ULP overshoot", [0.0], [overshoot], -1.0, 1.0, [2.0 - overshoot]),
+        ("outward step from both walls", [-1.0, 1.0], [-overshoot, overshoot], -1.0, 1.0, [overshoot - 2.0, 2.0 - overshoot]),
         (
             "simultaneous multi-crossing batch", zeros(2, 2), [7.0 -10.25; -7.0 10.25],
             -1.0, 1.0, [-1.0 0.25; 1.0 -0.25],
         ),
         ("integer inputs", [0, 0], [2, 1], -1, 1, [0, 1]),
+        ("integers beyond Float64 precision", [k, k], [k + 2, k + 7], k - 2, k + 1, [k, k + 1]),
         ("mixed bounds", [0.0], [2.0], -1, 1.0, [0.0]),
     )
     @testset "$name" for (name, a, b, lower, upper, expected) in cases
@@ -109,4 +131,14 @@ end
         @test a == a_before
         @test b == b_before
     end
+
+    @testset "interval and endpoint validation" begin
+        @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [0.0], -1.0, Inf)
+        @test_throws ArgumentError HighDimPDE._reflect_outs([NaN], [0.0], -1.0, 1.0)
+        @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [NaN], -1.0, 1.0)
+        @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [1.0], 0.0, 0.0)
+        @test_throws ArgumentError HighDimPDE._reflect_outs([0.0], [Inf], -1.0, 1.0)
+    end
+
+    @test HighDimPDE._reflect_outs([0.0], [1.0e20], -1.0, 1.0) == [0.0]
 end
