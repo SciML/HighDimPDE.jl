@@ -15,6 +15,12 @@ function rel_error_l2(u, uanal)
     end
 end
 
+@testset "DeepBSDE_Han reference error controls" begin
+    @test !(rel_error_l2(1e6, 1.0) < 1.0)
+    @test !(rel_error_l2(-1e6, 1.0) < 2.0)
+    @test rel_error_l2(1.0, 1.0) == 0.0
+end
+
 @testset "DeepBSDE_Han - one-dimensional heat equation" begin # solving at one unique point
     # one-dimensional heat equation
     x0 = [11.0f0]  # initial points
@@ -105,6 +111,18 @@ end
     g(X) = sum(X.^2)
     μ_f(X,p,t) = 0.0
     σ_f(X,p,t) = Diagonal(sigma*X)
+    u_analytical(x, t) = exp((r + sigma^2).*(tspan[end] .- tspan[1])).*sum(x.^2)
+
+    @testset "Black-Scholes terminal condition and PDE residual" begin
+        x = [1.0, 0.5]
+        T = tspan[2]
+        @test u_analytical(x, T) ≈ g(x)
+        z = σ_f(x, nothing, T)' * (2x)
+        u_t = -(r + sigma^2) * sum(abs2, x)
+        diffusion = sum(abs2, sigma * x)
+        @test u_t + diffusion + f(x, g(x), z, nothing, T) ≈ 0 atol = 1e-12
+    end
+
     prob = TerminalPDEProblem(g, f, μ_f, σ_f, x0, tspan)
 
     hls  = 10 + d #hide layer size
@@ -121,7 +139,6 @@ end
 
     sol = solve(prob, alg, verbose = true, abstol=1e-8, maxiters = 150, dt=dt, trajectories=m)
 
-    u_analytical(x, t) = exp((r + sigma^2).*(tspan[end] .- tspan[1])).*sum(x.^2)
     analytical_sol = u_analytical(x0, tspan[1])
     error_l2 = rel_error_l2(sol.us,analytical_sol)
 
@@ -181,6 +198,24 @@ end
     f(X,u,σᵀ∇u,p,t) = -λ*sum(σᵀ∇u.^2)
     μ_f(X,p,t) = 0.0
     σ_f(X,p,t) = sqrt(2)
+    T = tspan[2]
+    reference_weight(x, t, w) = exp(-λ * g(x .+ sqrt(2.0) * abs(T - t) .* w))
+
+    @testset "HJB driver and Brownian reference" begin
+        x = [1.0, 0.5]
+        q = 1 + sum(abs2, x)
+        gradient = 2x / q
+        laplacian = 2length(x) / q - sum(abs2, gradient)
+        u_t = λ * sum(abs2, gradient) - laplacian
+        z = sqrt(2) * gradient
+        @test u_t + laplacian + f(x, g(x), z, nothing, T) ≈ 0 atol = 1e-12
+
+        w = [1.0, -0.5]
+        for (duration, scale) in ((0.25, sqrt(0.5)), (0.5, 1.0))
+            @test reference_weight(x, T - duration, w) ≈ 2 / (1 + sum(abs2, x + scale * w))
+        end
+    end
+
     prob = TerminalPDEProblem(g, f, μ_f, σ_f, x0, tspan)
 
     hls = 12 + d #hidden layer size
@@ -200,10 +235,9 @@ end
 
     sol = solve(prob, alg, verbose = true, abstol=1e-8, maxiters = 200, dt=dt, trajectories=m)
 
-    T = tspan[2]
     MC = 10^5
     W() = randn(d,1)
-    u_analytical(x, t) = -(1/λ)*log(mean(exp(-λ*g(x .+ sqrt(2.0)*abs.(T-t).*W())) for _ = 1:MC))
+    u_analytical(x, t) = -log(mean(reference_weight(x, t, W()) for _ = 1:MC)) / λ
     analytical_sol = u_analytical(x0, tspan[1])
 
     error_l2 = rel_error_l2(sol.us,analytical_sol)
