@@ -691,6 +691,7 @@ end
         ensemble_prob = PIDEProblem(ensemble_drift, σ, x0, tspan, g, f; p, x0_sample, neumann_bc)
         Random.seed!(93)
         reference = solve(prob, alg, dt; batch_size, maxiters = 2, abstol = 0)
+        next_reference_draw = rand(UInt64)
         Random.seed!(93)
         ensemble = solve(
             ensemble_prob, alg, dt; batch_size, maxiters = 2, abstol = 0, sde_ensemble = true
@@ -700,6 +701,7 @@ end
         @test length.(ensemble.losses) == length.(reference.losses) == [1, 2, 2, 1]
         @test ensemble.us ≈ reference.us
         @test all(isapprox.(ensemble.losses, reference.losses))
+        @test rand(UInt64) == next_reference_draw
     end
 
     prob = PIDEProblem(μ, σ, x0, tspan, g, f; p)
@@ -763,4 +765,15 @@ end
     )
     @test only(previous) == 0.625f0
     @test only(state) == 0.875f0
+
+    state_batch = fill(100000000.0f0, 1, 2)
+    previous_batch = similar(state_batch)
+    bounds = [Float32[-5], Float32[100000000]]
+    increments_batch = reshape(Float32[1, -1], 1, 2, 1)
+    HighDimPDE._deep_splitting_ensemble!(
+        previous_batch, state_batch, increments_batch, zero_coefficient, wide_coefficient,
+        nothing, 1.0f0, 0:1, bounds
+    )
+    @test previous_batch == [100000000.0f0 100000000.0f0]
+    @test state_batch == [1.0f0 0.0f0]
 end
