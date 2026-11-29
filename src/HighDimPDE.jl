@@ -9,7 +9,7 @@ using SciMLBase: AbstractODEAlgorithm, AbstractODEProblem, AbstractSciMLProblem,
     savevalues!, successful_retcode
 import SciMLBase: remake, solve
 import SciMLSensitivity
-using StochasticDiffEq: EM, NoiseGrid
+using StochasticDiffEq: EM, SimpleNoiseProcess
 using Statistics: mean
 import Flux
 using Flux: cpu, gpu

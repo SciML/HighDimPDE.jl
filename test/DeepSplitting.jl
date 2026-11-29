@@ -681,12 +681,20 @@ end
     x0_sample = UniformSampling(Float32[0.25, 0.5], Float32[0.5, 0.75])
     alg = DeepSplitting(Dense(Float32[0.5 -0.25], Float32[0.125]))
 
+    function ensemble_drift(x, p, t)
+        size(x, 2) == 1 || error("Expected one column per SDE trajectory")
+        return μ(x, p, t)
+    end
+
     for (batch_size, neumann_bc) in ((1, nothing), (4, boundaries))
         prob = PIDEProblem(μ, σ, x0, tspan, g, f; p, x0_sample, neumann_bc)
+        ensemble_prob = PIDEProblem(ensemble_drift, σ, x0, tspan, g, f; p, x0_sample, neumann_bc)
         Random.seed!(93)
         reference = solve(prob, alg, dt; batch_size, maxiters = 2, abstol = 0)
         Random.seed!(93)
-        ensemble = solve(prob, alg, dt; batch_size, maxiters = 2, abstol = 0, sde_ensemble = true)
+        ensemble = solve(
+            ensemble_prob, alg, dt; batch_size, maxiters = 2, abstol = 0, sde_ensemble = true
+        )
 
         @test length(ensemble.ts) == length(reference.ts) == 4
         @test length.(ensemble.losses) == length.(reference.losses) == [1, 2, 2, 1]
@@ -696,4 +704,31 @@ end
 
     prob = PIDEProblem(μ, σ, x0, tspan, g, f; p)
     @test_throws ArgumentError solve(prob, alg, dt; use_cuda = true, sde_ensemble = true)
+end
+
+@testset "DeepSplitting - SDE ensemble noise and time precision" begin
+    drift(x, p, t) = zero(eltype(x))
+    diffusion(x, p, t) = iszero(t) ? one(eltype(x)) : zero(eltype(x))
+    small_increment = 2.0f0^-25
+    increments = reshape(Float32[1, 1, small_increment, -small_increment], 1, 2, 2)
+    previous = zeros(Float32, 1, 2)
+    state = copy(previous)
+    HighDimPDE._deep_splitting_ensemble!(
+        previous, state, increments, drift, diffusion, nothing, 1.0f0, 0:2, nothing
+    )
+    @test previous == zeros(Float32, 1, 2)
+    @test state == [small_increment -small_increment]
+
+    steps = 2049
+    increments16 = zeros(Float16, 1, 1, steps)
+    increments16[1, 1, (steps - 1):steps] .= 1
+    previous16 = zeros(Float16, 1, 1)
+    state16 = copy(previous16)
+    unit_diffusion(x, p, t) = one(eltype(x))
+    HighDimPDE._deep_splitting_ensemble!(
+        previous16, state16, increments16, drift, unit_diffusion, nothing, Float16(1),
+        0:steps, nothing
+    )
+    @test only(previous16) == 1
+    @test only(state16) == 2
 end
