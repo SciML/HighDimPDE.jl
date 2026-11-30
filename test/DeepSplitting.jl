@@ -666,3 +666,114 @@ end
         @test e_l2 < 0.1
     end
 end
+
+@testset "DeepSplitting - SDE ensemble matches batched Euler–Maruyama" begin
+    x0 = Float32[0.25, 0.5]
+    dt = 0.25f0
+    tspan = (0.375f0, 1.125f0)
+    p = Float32[0.25, 0.4]
+    μ(x, p, t) = p .* x .+ 1.25f0 * t
+    σ(x, p, t) = 0.125f0 .+ 0.0625f0 .* x
+    g(x) = sum(abs2, x; dims = 1)
+    f(y, z, uy, uz, duy, duz, p, t) = zero(uy)
+    # The drift pushes at least one step past a boundary in the reflected case.
+    boundaries = [zeros(Float32, 2), ones(Float32, 2)]
+    x0_sample = UniformSampling(Float32[0.25, 0.5], Float32[0.5, 0.75])
+    alg = DeepSplitting(Dense(Float32[0.5 -0.25], Float32[0.125]))
+
+    function ensemble_drift(x, p, t)
+        size(x, 2) == 1 || error("Expected one column per SDE trajectory")
+        return μ(x, p, t)
+    end
+
+    for (batch_size, neumann_bc) in ((1, nothing), (4, boundaries))
+        prob = PIDEProblem(μ, σ, x0, tspan, g, f; p, x0_sample, neumann_bc)
+        ensemble_prob = PIDEProblem(ensemble_drift, σ, x0, tspan, g, f; p, x0_sample, neumann_bc)
+        Random.seed!(93)
+        reference = solve(prob, alg, dt; batch_size, maxiters = 2, abstol = 0)
+        next_reference_draw = rand(UInt64)
+        Random.seed!(93)
+        ensemble = solve(
+            ensemble_prob, alg, dt; batch_size, maxiters = 2, abstol = 0, sde_ensemble = true
+        )
+
+        @test length(ensemble.ts) == length(reference.ts) == 4
+        @test length.(ensemble.losses) == length.(reference.losses) == [1, 2, 2, 1]
+        @test ensemble.us ≈ reference.us
+        @test all(isapprox.(ensemble.losses, reference.losses))
+        @test rand(UInt64) == next_reference_draw
+    end
+
+    prob = PIDEProblem(μ, σ, x0, tspan, g, f; p)
+    @test_throws ArgumentError solve(prob, alg, dt; use_cuda = true, sde_ensemble = true)
+end
+
+@testset "DeepSplitting - SDE ensemble noise and time precision" begin
+    drift(x, p, t) = zero(eltype(x))
+    diffusion(x, p, t) = iszero(t) ? one(eltype(x)) : zero(eltype(x))
+    small_increment = 2.0f0^-25
+    increments = reshape(Float32[1, 1, small_increment, -small_increment], 1, 2, 2)
+    previous = zeros(Float32, 1, 2)
+    state = copy(previous)
+    HighDimPDE._deep_splitting_ensemble!(
+        previous, state, increments, drift, diffusion, nothing, 1.0f0, 0:2, nothing
+    )
+    @test previous == zeros(Float32, 1, 2)
+    @test state == [small_increment -small_increment]
+
+    steps = 2049
+    increments16 = zeros(Float16, 1, 1, steps)
+    increments16[1, 1, (steps - 1):steps] .= 1
+    previous16 = zeros(Float16, 1, 1)
+    state16 = copy(previous16)
+    unit_diffusion(x, p, t) = one(eltype(x))
+    HighDimPDE._deep_splitting_ensemble!(
+        previous16, state16, increments16, drift, unit_diffusion, nothing, Float16(1),
+        0:steps, nothing
+    )
+    @test only(previous16) == 1
+    @test only(state16) == 2
+end
+
+@testset "DeepSplitting - SDE ensemble endpoint arithmetic" begin
+    zero_coefficient(x, p, t) = 0.0f0
+    wide_coefficient(x, p, t) = -99999999.0
+    increments = ones(Float32, 1, 1, 1)
+    previous = zeros(Float32, 1, 1)
+    state = similar(previous)
+    for (drift, diffusion) in ((wide_coefficient, zero_coefficient), (zero_coefficient, wide_coefficient))
+        state .= 100000000.0f0
+        HighDimPDE._deep_splitting_ensemble!(
+            previous, state, increments, drift, diffusion, nothing, 1.0f0, 0:1, nothing
+        )
+        @test only(state) == 1.0f0
+    end
+
+    narrow_drift(x, p, t) = 100000000.0f0
+    wide_diffusion(x, p, t) = -100000000.0
+    state .= 1.0f0
+    HighDimPDE._deep_splitting_ensemble!(
+        previous, state, increments, narrow_drift, wide_diffusion, nothing, 1.0f0, 0:1, nothing
+    )
+    @test only(state) == 0.0f0
+
+    reflect_drift(x, p, t) = 0.5f0
+    state .= 0.875f0
+    HighDimPDE._deep_splitting_ensemble!(
+        previous, state, zeros(Float32, 1, 1, 2), reflect_drift, zero_coefficient,
+        nothing, 1.0f0, 0:2, [Float32[0], Float32[1]]
+    )
+    @test only(previous) == 0.625f0
+    @test only(state) == 0.875f0
+
+    state_batch = fill(100000000.0f0, 1, 2)
+    previous_batch = similar(state_batch)
+    bounds = [Float32[-5], Float32[100000000]]
+    increments_batch = reshape(Float32[1, -1], 1, 2, 1)
+    HighDimPDE._deep_splitting_ensemble!(
+        previous_batch, state_batch, increments_batch, zero_coefficient, wide_coefficient,
+        nothing, 1.0f0, 0:1, bounds
+    )
+    @test previous_batch == [100000000.0f0 100000000.0f0]
+    @test state_batch == [1.0f0 0.0f0]
+end

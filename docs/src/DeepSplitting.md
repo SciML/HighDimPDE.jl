@@ -65,6 +65,7 @@ In `HighDimPDE.jl` the right parameter combination $\theta$ is found by iterativ
       - `maxiters`: the number of iterations for minimizing the loss function
       - `abstol`: the absolute tolerance for the loss function
       - `use_cuda`: if you have a Nvidia GPU, recommended.
+      - Set `sde_ensemble = true` to use a serial CPU ensemble with one Euler–Maruyama trajectory per sample. With Neumann boundary conditions, it reflects each sample independently. Use this option when evaluating a sample on its own with the same `p` and `t` gives the drift and diffusion values it receives in the batch. Use the default for coefficients that depend on batch position or other samples.
 
 ## Solving point-wise or on a hypercube
 

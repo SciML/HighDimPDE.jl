@@ -61,6 +61,7 @@ Returns a `PIDESolution` object.
 - `verbose_rate` : rate for printing training information (every `verbose_rate` iterations).
 - `use_cuda` : set to `true` to use CUDA.
 - `cuda_device` : integer, to set the CUDA device used in the training, if `use_cuda == true`.
+- Set `sde_ensemble = true` to use a CPU Euler–Maruyama ensemble for the training trajectories. Evaluating any state column on its own with the same `p` and `t` must give the drift and diffusion values that column receives in the batch. Use the default for coefficients that depend on batch position or other samples.
 """
 function solve(
         prob::Union{PIDEProblem, ParabolicPDEProblem},
@@ -72,8 +73,10 @@ function solve(
         maxiters = 300,
         use_cuda = false,
         cuda_device = nothing,
-        verbose_rate = 100
+        verbose_rate = 100,
+        sde_ensemble = false
     )
+    sde_ensemble && use_cuda && throw(ArgumentError("sde_ensemble requires use_cuda=false"))
     if use_cuda
         if CUDA.functional()
             @info "Training on CUDA GPU"
@@ -151,8 +154,6 @@ function solve(
 
     # calculating SDE trajectories
     function sde_loop!(y0, y1, dWall)
-        randn!(dWall) # points normally distributed for brownian motion
-        x0_sample!(y1) # points for initial conditions
         for i in 1:size(dWall, 3)
             t = ts[N + 1 - i]
             dW = @view dWall[:, :, i]
@@ -181,7 +182,13 @@ function solve(
             for epoch in 1:_maxiters
                 y1 .= x0_batch
                 # generating sdes
-                sde_loop!(y0, y1, dWall)
+                randn!(dWall)
+                x0_sample!(y1)
+                if sde_ensemble
+                    _deep_splitting_ensemble!(y0, y1, dWall, μ, σ, p, dt, ts, neumann_bc)
+                else
+                    sde_loop!(y0, y1, dWall)
+                end
 
                 if _integrate(mc_sample!)
                     # generating z for MC non local integration
@@ -225,4 +232,72 @@ function solve(
     # return
     sol = PIDESolution(x0, ts, losses, usol, nns)
     return sol
+end
+
+function _deep_splitting_ensemble!(y0, y1, dWall, μ, σ, p, dt, ts, neumann_bc)
+    steps = size(dWall, 3)
+    # The solver clock counts Euler steps independently of state precision and
+    # the PDE grid spacing, which is adjusted by eps(T).
+    previous_time = steps - 1
+    pde_time(s) = ts[max(1, length(ts) - 1 - s)]
+    function scaled_coefficient(coefficient, u, p, s, scale)
+        column = reshape(u, :, 1)
+        values = coefficient(column, p, pde_time(s))
+        return vec(broadcast((value, _) -> value * scale, values, column))
+    end
+    # Out-of-place coefficients preserve their precision until EM writes the next state.
+    drift(u, p, s) = scaled_coefficient(μ, u, p, s, dt)
+    diffusion(u, p, s) = scaled_coefficient(σ, u, p, s, sqrt(dt))
+    # The supplied noise determines each path. Solver setup must leave the training RNG alone.
+    sde = SDEProblem(drift, diffusion, y1[:, 1], (0, steps), p; seed = UInt64(1))
+
+    function trajectory(sde, ctx)
+        i = ctx.sim_id
+        # Supply the increments directly so small draws survive cancellation in
+        # cumulative Wiener values. Fixed unit steps need no Brownian bridge.
+        function increment!(out, noise, h, u, p, s, rng)
+            step = s + 1
+            if step <= steps
+                copyto!(out, @view dWall[:, i, step])
+            else
+                fill!(out, zero(eltype(out)))
+            end
+            return nothing
+        end
+        u0 = y1[:, i]
+        noise = SimpleNoiseProcess{true}(0, zero(u0), nothing, increment!, nothing; save_everystep = false)
+        return remake(sde; u0, noise)
+    end
+
+    function endpoints(sol, ctx)
+        successful_retcode(sol) || error("DeepSplitting SDE trajectory failed: $(sol.retcode)")
+        return (first(sol.u), last(sol.u)), false
+    end
+
+    function reflect!(integrator)
+        previous = reshape(integrator.uprev, :, 1)
+        state = reshape(integrator.u, :, 1)
+        state .= _reflect(previous, state, neumann_bc[1], neumann_bc[2])
+        # Regular saveat records the state before the callback.
+        integrator.t >= previous_time && savevalues!(integrator, true)
+        return
+    end
+
+    reflect_boundary = !isnothing(neumann_bc)
+    callback = if reflect_boundary
+        DiscreteCallback((u, t, integrator) -> true, reflect!; save_positions = (false, false))
+    end
+    ensemble = EnsembleProblem(sde; prob_func = trajectory, output_func = endpoints, safetycopy = false)
+    # Evaluate both coefficients at the previous state, as in the batched step.
+    sim = solve(
+        ensemble, EM(false), EnsembleSerial(); trajectories = size(y1, 2),
+        dt = 1, adaptive = false, callback, save_everystep = false,
+        saveat = !reflect_boundary && steps > 1 ? [previous_time] : Int[],
+        save_start = steps == 1, save_end = !reflect_boundary, save_noise = false
+    )
+    for (i, (previous, state)) in enumerate(sim.u)
+        y0[:, i] .= previous
+        y1[:, i] .= state
+    end
+    return
 end
