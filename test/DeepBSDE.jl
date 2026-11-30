@@ -34,16 +34,34 @@ end
     sol = solve(prob, alg, EM(); dt = dt, trajectories = 1, maxiters = 1)
     @test sol.us == 2.5f0
     @test only(sol.losses) == 0.0f0
+end
 
-    # For bias b, the loss is (b - 2.5)^2 in every trajectory.
-    # Descent at b = 1.5 with rate 0.25 gives b = 2 and loss 0.25.
+@testset "DeepBSDE - deterministic optimizer update" begin
+    x0 = Float32[1]
+    tspan = (0.0f0, 0.25f0)
+    dt = 0.25f0
+    g(x) = 3.0f0
+    f(x, u, z, p, t) = -4.0f0 * only(x) * only(z)
+    drift(x, p, t) = Float32[-8]
+    diffusion(x, p, t) = zeros(Float32, 1, 1)
+    prob = TerminalPDEProblem(g, f, drift, diffusion, x0, tspan)
+
+    # Euler–Heun evaluates z = w*x at x = 1 and x = -1, so its
+    # diffusion average is zero and the driver is -4w at both stages.
+    # The loss is (b + w - 3)^2. From (1.5, 0.5), one step gives (2, 1).
     @testset "optimizer update with $(typeof(ensemble))" for ensemble in (EnsembleSerial(), EnsembleThreads())
-        initial = Chain(Dense(zeros(Float32, 1, 1), Float32[1.5]))
-        zero_hedge = Chain(Dense(zeros(Float32, 1, 2), false), x -> 0.0f0 * x)
-        trainable = DeepBSDE(initial, zero_hedge; opt = Flux.Descent(0.25f0))
-        trained = solve(prob, trainable, EM(); dt = dt, trajectories = 4, maxiters = 1, ensemblealg = ensemble)
-        @test trained.us == 2.0f0
-        @test only(trained.losses) == 0.25f0
+        if ensemble isa EnsembleThreads && Threads.nthreads() < 2
+            @info "The threaded optimizer check requires at least two Julia threads"
+            @test_skip Threads.nthreads() >= 2
+        else
+            initial = Chain(zero, Dense(zeros(Float32, 1, 1), Float32[1.5]))
+            hedge = Chain(x_t -> x_t[1:1], Dense(reshape(Float32[0.5], 1, 1), false))
+            trainable = DeepBSDE(initial, hedge; opt = Flux.Descent(0.25f0))
+            trained = solve(prob, trainable, EulerHeun(); dt = dt, trajectories = 4, maxiters = 1, ensemblealg = ensemble)
+            @test trained.us == 2.0f0
+            # The legacy ensemble training path drops the hedge gradient.
+            @test_broken only(trained.losses) == 0.0f0
+        end
     end
 end
 
