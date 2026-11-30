@@ -4,16 +4,38 @@ using Test, StochasticDiffEq
 using HighDimPDE
 
 using Random
-Random.seed!(100)
 
-#relative error l2
-function rel_error_l2(u, uanal) 
-    if abs(uanal) >= 10 * eps(eltype(uanal))
-        sqrt((u - uanal)^2 / u^2) 
-    else # overflow
-        abs(u-uanal)
-    end
+function within_reference_error(u, reference; rtol = 0.0, atol = 1.0e-6)
+    return abs(u - reference) <= max(atol, rtol * abs(reference))
 end
+
+@testset "DeepBSDE_Han reference error controls" begin
+    @test !within_reference_error(1.0e6, 1.0; rtol = 1.0)
+    @test !within_reference_error(-1.0e6, 1.0; rtol = 2.0)
+    @test within_reference_error(1.0, 1.0)
+    @test within_reference_error(5.0e-7, 0.0)
+    @test !within_reference_error(2.0e-6, 0.0)
+end
+
+@testset "DeepBSDE_Han - deterministic constant driver" begin
+    x0 = Float32[0]
+    tspan = (0.25f0, 1.0f0)
+    dt = 0.25f0
+    g(x) = 1.0f0
+    f(x, u, z, p, t) = 2.0f0
+    drift(x, p, t) = 0.0f0
+    diffusion(x, p, t) = 0.0f0
+    prob = TerminalPDEProblem(g, f, drift, diffusion, x0, tspan)
+
+    u0 = Chain(Dense(zeros(Float32, 1, 1), Float32[2.5]))
+    z = Chain(Dense(zeros(Float32, 1, 1), zeros(Float32, 1)))
+    alg = DeepBSDE(u0, fill(z, 3); opt = Flux.Descent(0.0f0))
+    sol = solve(prob, alg; dt = dt, trajectories = 1, maxiters = 1)
+    @test sol.us == 2.5f0
+    @test only(sol.losses) == 0.0f0
+end
+
+Random.seed!(100)
 
 @testset "DeepBSDE_Han - one-dimensional heat equation" begin # solving at one unique point
     # one-dimensional heat equation
@@ -47,11 +69,7 @@ end
 
     u_analytical(x,t) = sum(x.^2) .+ d*t
     analytical_sol = u_analytical(x0, tspan[end])
-    
-    error_l2 = rel_error_l2(sol.us,analytical_sol)
-
-    println("error_l2 = ", error_l2, "\n")
-    @test error_l2 < 0.1
+    @test within_reference_error(sol.us, analytical_sol; rtol = 0.1)
 end
 
 @testset "DeepBSDE_Han - high-dimensional heat equation" begin # solving at one unique point
@@ -70,6 +88,7 @@ end
 
 
     hls = 10 + d #hidden layer size
+    opt = Flux.ADAM(0.005)
     #sub-neural network approximating solutions at the desired point
     u0 = Flux.Chain(Dense(d,hls,relu),
                     Dense(hls,hls,relu),
@@ -85,10 +104,9 @@ end
 
     u_analytical(x,t) = sum(x.^2) .+ d*t
     analytical_sol = u_analytical(x0, tspan[end])
-    error_l2 = rel_error_l2(sol.us,analytical_sol)
-
-    println("error_l2 = ", error_l2, "\n")
-    @test error_l2 < 1.0
+    duration = tspan[2] - tspan[1]
+    payoff_variance = 4 * duration * sum(abs2, x0) + 2 * d * duration^2
+    @test within_reference_error(sol.us, analytical_sol; atol = 4 * sqrt(payoff_variance / m))
 end
 
 @testset "DeepBSDE_Han - Black Scholes Barenblatt equation" begin
@@ -101,10 +119,22 @@ end
 
     r = 0.05
     sigma = 0.4
-    f(X,u,σᵀ∇u,p,t) = r * (u .- sum(X.*σᵀ∇u))
+    f(X, u, σᵀ∇u, p, t) = r * (sum(σᵀ∇u) / sigma - u)
     g(X) = sum(X.^2)
     μ_f(X,p,t) = 0.0
     σ_f(X,p,t) = Diagonal(sigma*X)
+    u_analytical(x, t) = exp((r + sigma^2) * (tspan[2] - t)) * sum(abs2, x)
+
+    @testset "Black-Scholes terminal condition and PDE residual" begin
+        x = [1.0, 0.5]
+        T = tspan[2]
+        @test u_analytical(x, T) ≈ g(x)
+        z = σ_f(x, nothing, T)' * (2x)
+        u_t = -(r + sigma^2) * sum(abs2, x)
+        diffusion = sum(abs2, sigma * x)
+        @test u_t + diffusion + f(x, g(x), z, nothing, T) ≈ 0 atol = 1.0e-12
+    end
+
     prob = TerminalPDEProblem(g, f, μ_f, σ_f, x0, tspan)
 
     hls  = 10 + d #hide layer size
@@ -121,12 +151,13 @@ end
 
     sol = solve(prob, alg, verbose = true, abstol=1e-8, maxiters = 150, dt=dt, trajectories=m)
 
-    u_analytical(x, t) = exp((r + sigma^2).*(tspan[end] .- tspan[1])).*sum(x.^2)
     analytical_sol = u_analytical(x0, tspan[1])
-    error_l2 = rel_error_l2(sol.us,analytical_sol)
-
-    println("error_l2 = ", error_l2, "\n")
-    @test error_l2 < 1.0
+    duration = tspan[2] - tspan[1]
+    discounted_variance = exp(2 * (r + sigma^2) * duration) *
+        sum(x -> x^4, x0) * expm1(4 * sigma^2 * duration)
+    euler_value = sum(abs2, x0) * ((1 + sigma^2 * dt) / (1 - r * dt))^time_steps
+    error_budget = 4 * sqrt(discounted_variance / m) + abs(euler_value - analytical_sol)
+    @test within_reference_error(sol.us, analytical_sol; atol = error_budget)
 end
 
 @testset "DeepBSDE_Han - Allen-Cahn Equation" begin
@@ -160,27 +191,41 @@ end
     sol = solve(prob, alg, verbose = true, abstol=1e-8, maxiters = 150, dt=dt, trajectories=m)
 
     analytical_sol = 0.30879
-    error_l2 = rel_error_l2(sol.us,analytical_sol)
-
-    println("error_l2 = ", error_l2, "\n")
-    @test error_l2 < 1.0
+    @test within_reference_error(sol.us, analytical_sol; rtol = 0.5)
 end
 
-@testset "DeepBSDE_Han - Allen-Cahn Equation" begin
-    #Hamilton Jacobi Bellman Equation
+@testset "DeepBSDE_Han - Hamilton Jacobi Bellman Equation" begin
     d = 20 # number of dimensions
     x0 = fill(0.0f0,d)
-    tspan = (0.0f0, 1.0f0)
-    dt = 0.2
+    tspan = (0.0f0, 0.75f0)
+    dt = 0.125
     ts = tspan[1]:dt:tspan[2]
     time_steps = length(ts)-1
     m = 20 # number of trajectories (batch size)
     λ = 1.0f0
 
     g(X) = log(0.5 + 0.5*sum(X.^2))
-    f(X,u,σᵀ∇u,p,t) = -λ*sum(σᵀ∇u.^2)
+    f(X, u, σᵀ∇u, p, t) = -(λ / 2) * sum(abs2, σᵀ∇u)
     μ_f(X,p,t) = 0.0
     σ_f(X,p,t) = sqrt(2)
+    T = tspan[2]
+    reference_weight(x, t, w) = exp(-λ * g(x .+ sqrt(2 * (T - t)) .* w))
+
+    @testset "HJB driver and Brownian reference" begin
+        x = [1.0, 0.5]
+        q = 1 + sum(abs2, x)
+        gradient = 2x / q
+        laplacian = 2length(x) / q - sum(abs2, gradient)
+        u_t = λ * sum(abs2, gradient) - laplacian
+        z = sqrt(2) * gradient
+        @test u_t + laplacian + f(x, g(x), z, nothing, T) ≈ 0 atol = 1.0e-12
+
+        w = [1.0, -0.5]
+        for (duration, scale) in ((0.25, sqrt(0.5)), (0.5, 1.0))
+            @test reference_weight(x, T - duration, w) ≈ 2 / (1 + sum(abs2, x + scale * w))
+        end
+    end
+
     prob = TerminalPDEProblem(g, f, μ_f, σ_f, x0, tspan)
 
     hls = 12 + d #hidden layer size
@@ -200,16 +245,15 @@ end
 
     sol = solve(prob, alg, verbose = true, abstol=1e-8, maxiters = 200, dt=dt, trajectories=m)
 
-    T = tspan[2]
     MC = 10^5
-    W() = randn(d,1)
-    u_analytical(x, t) = -(1/λ)*log(mean(exp(-λ*g(x .+ sqrt(2.0)*abs.(T-t).*W())) for _ = 1:MC))
-    analytical_sol = u_analytical(x0, tspan[1])
-
-    error_l2 = rel_error_l2(sol.us,analytical_sol)
-
-    println("error_l2 = ", error_l2, "\n")
-    @test error_l2 < 2.
+    samples = randn(MersenneTwister(100), d, MC)
+    weights = [reference_weight(x0, tspan[1], w) for w in eachcol(samples)]
+    mean_weight = mean(weights)
+    analytical_sol = -log(mean_weight) / λ
+    sampling_error = std(weights) / (λ * mean_weight) * sqrt(1 / MC + 1 / m)
+    next_mean_weight = mean(reference_weight(x0, tspan[1] + dt, w) for w in eachcol(samples))
+    time_error = abs(log(next_mean_weight / mean_weight)) / λ
+    @test within_reference_error(sol.us, analytical_sol; atol = 4 * sampling_error + time_error)
 end
 
 @testset "DeepBSDE_Han - Nonlinear Black-Scholes Equation with Default Risk" begin
@@ -230,14 +274,12 @@ end
     γh = 0.2f0
     γl = 0.02f0
     function Q(u)
-        Q = 0
         if u < vh
-            Q = γh
-        elseif  u >= vl
-            Q = γl
-        else  #if  u >= vh && u < vl
-            Q = ((γh - γl) / (vh - vl)) * (u - vh) + γh
+            return γh
+        elseif u >= vl
+            return γl
         end
+        return ((γh - γl) / (vh - vl)) * (u - vh) + γh
     end
 
     µc = 0.02f0
@@ -262,10 +304,8 @@ end
 
     sol = solve(prob, alg, verbose = true, abstol=1e-8, maxiters = 100, dt=dt, trajectories=m)
 
-    analytical_sol = 57.3 #60.781
-    error_l2 = rel_error_l2(sol.us,analytical_sol)
-    println("error_l2 = ", error_l2, "\n")
-    @test error_l2 < 1.0
+    analytical_sol = 57.3
+    @test within_reference_error(sol.us, analytical_sol; rtol = 0.5)
 end
 
 @testset "DeepBSDE_Han - Limit check on heat equation" begin
