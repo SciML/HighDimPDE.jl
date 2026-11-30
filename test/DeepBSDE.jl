@@ -47,6 +47,60 @@ end
     end
 end
 
+@testset "DeepBSDE - Black-Scholes equation with an affine payoff" begin
+    x0 = Float32[1, 0.5]
+    tspan = (0.0f0, 0.25f0)
+    dt = 0.25f0
+    r = 0.25f0
+    sigma = 0.5f0
+    g(x) = sum(x) + 17.0f0
+    f(x, u, z, p, t) = r * (sum(z) / sigma - u)
+    drift(x, p, t) = zero(x)
+    identity_matrix = Matrix{Float32}(I, 2, 2)
+    diffusion(x, p, t) = sigma * (identity_matrix .* x)
+    u_analytical(x, t) = sum(x) + 17.0f0 * exp(-r * (tspan[2] - t))
+    prob = TerminalPDEProblem(g, f, drift, diffusion, x0, tspan)
+
+    # The EM step advances the hedge and the stock by the same increment.
+    u0 = Chain(Dense(ones(Float32, 1, 2), Float32[16]))
+    z = Chain(Dense(hcat(sigma * identity_matrix, zeros(Float32, 2)), false))
+    alg = DeepBSDE(u0, z; opt = Flux.Descent(0.0f0))
+    sol = solve(prob, alg, EM(); dt = dt, trajectories = 4, maxiters = 1, ensemblealg = EnsembleSerial())
+
+    reference = u_analytical(x0, tspan[1])
+    euler_value = sum(x0) + 17.0f0 / (1 + r * dt)
+    roundoff = 8eps(g(x0))
+    @test within_reference_error(sol.us, reference; atol = abs(euler_value - reference) + roundoff)
+    @test only(sol.losses) <= roundoff^2
+end
+
+@testset "DeepBSDE - Black-Scholes equation with default risk" begin
+    x0 = Float32[100]
+    tspan = (0.0f0, 0.25f0)
+    dt = 0.25f0
+    r = 0.125f0
+    sigma = 0.25f0
+    recovery = 0.5f0
+    intensity(u) = 0.0625f0 + 0.1875f0 * clamp((70.0f0 - u) / 20.0f0, 0.0f0, 1.0f0)
+    g(x) = 34.0f0
+    f(x, u, z, p, t) = r * sum(z) / sigma - (r + (1 - recovery) * intensity(u)) * u
+    drift(x, p, t) = zero(x)
+    diffusion(x, p, t) = reshape(sigma * x, 1, 1)
+    u_analytical(x, t) = 34.0f0 * exp(-0.25f0 * (tspan[2] - t))
+    prob = TerminalPDEProblem(g, f, drift, diffusion, x0, tspan)
+
+    # The solution stays below 50, where the total discount rate is 0.25.
+    u0 = Chain(Dense(zeros(Float32, 1, 1), Float32[32]))
+    z = Chain(Dense(zeros(Float32, 1, 2), false))
+    alg = DeepBSDE(u0, z; opt = Flux.Descent(0.0f0))
+    sol = solve(prob, alg, EM(); dt = dt, trajectories = 4, maxiters = 1, ensemblealg = EnsembleSerial())
+
+    reference = u_analytical(x0, tspan[1])
+    euler_value = 34.0f0 / (1 + 0.25f0 * dt)
+    @test within_reference_error(sol.us, reference; atol = abs(euler_value - reference))
+    @test only(sol.losses) == 0.0f0
+end
+
 Random.seed!(100)
 
 @testset "DeepBSDE - one-dimensional heat equation" begin 
@@ -130,46 +184,6 @@ end
     @test within_reference_error(sol.us, analytical_sol; atol = 4 * sqrt(payoff_variance / m))
 end
 
-
-# @testset "DeepBSDE - Black-Scholes-Barenblatt equation" begin 
-#     d = 30 # number of dimensions
-#     x0 = repeat([1.0f0, 0.5f0], div(d,2))
-#     tspan = (0.0f0,1.0f0)
-#     dt = 0.2
-#     m = 30 # number of trajectories (batch size)
-
-#     r = 0.05f0
-#     sigma = 0.4f0
-#     f(X,u,σᵀ∇u,p,t) = r * (sum(σᵀ∇u) / sigma - u)
-#     g(X) = sum(X.^2)
-#     μ_f(X,p,t) = zero(X) #Vector d x 1
-#     σ_f(X,p,t) = Diagonal(sigma*X) #Matrix d x d
-#     prob = TerminalPDEProblem(g, f, μ_f, σ_f, x0, tspan)
-
-#     hls  = 10 + d #hide layer size
-#     opt = Flux.ADAM(0.001)
-#     u0 = Flux.Chain(Dense(d,hls,relu),
-#                     Dense(hls,hls,relu),
-#                     Dense(hls,1))
-#     σᵀ∇u = Flux.Chain(Dense(d+1,hls,relu),
-#                     Dense(hls,hls,relu),
-#                     Dense(hls,hls,relu),
-#                     Dense(hls,d))
-#     pdealg = DeepBSDE(u0, σᵀ∇u, opt=opt)
-
-#     sol = solve(prob, 
-#                 pdealg, 
-#                 StochasticDiffEq.EM(), 
-#                 verbose=true, 
-#                 maxiters=150, 
-#                 trajectories=m, 
-#                 dt=dt, 
-#                 pabstol = 1f-6)
-
-#     u_analytical(x, t) = exp((r + sigma^2) * (tspan[2] - t)) * sum(abs2, x)
-#     analytical_sol = u_analytical(x0, tspan[1])
-#     @test within_reference_error(sol.us, analytical_sol; rtol = 0.25)
-# end
 
 @testset "DeepBSDE - Allen-Cahn equation" begin
     d = 10 # number of dimensions
@@ -278,64 +292,4 @@ end
     @test within_reference_error(sol.us, analytical_sol; atol = 4 * sampling_error + time_error)
 end
 
-# @testset "DeepBSDE - Nonlinear Black-Scholes Equation with Default Risk" begin 
-#     d = 20 # number of dimensions
-#     x0 = fill(100.0f0,d)
-#     tspan = (0.0f0,1.0f0)
-#     dt = 0.125 # time step
-#     m = 20 # number of trajectories (batch size)
-
-#     g(X) = minimum(X)
-#     δ = 2.0f0/3
-#     R = 0.02f0
-#     f(X,u,σᵀ∇u,p,t) = -(1 - δ)*Q(u)*u - R*u
-
-#     vh = 50.0f0
-#     vl = 70.0f0
-#     γh = 0.2f0
-#     γl = 0.02f0
-#     function Q(u)
-#         Q = 0
-#         if u < vh
-#             Q = γh
-#         elseif  u >= vl
-#             Q = γl
-#         else  #if  u >= vh && u < vl
-#             Q = ((γh - γl) / (vh - vl)) * (u - vh) + γh
-#         end
-#     end
-
-#     µc = 0.02f0
-#     σc = 0.2f0
-
-#     μ_f(X,p,t) = µc*X #Vector d x 1
-#     σ_f(X,p,t) = σc*Diagonal(X) #Matrix d x d
-#     prob = TerminalPDEProblem(g, f, μ_f, σ_f, x0, tspan)
-
-#     hls = 256 #hidden layer size
-#     opt = Flux.ADAM(0.008)  #optimizer
-#     #sub-neural network approximating solutions at the desired point
-#     u0 = Flux.Chain(Dense(d,hls,relu),
-#                     Dense(hls,hls,relu),
-#                     Dense(hls,1))
-
-#     # sub-neural network approximating the spatial gradients at time point
-#     σᵀ∇u = Flux.Chain(Dense(d+1,hls,relu),
-#                     Dense(hls,hls,relu),
-#                     Dense(hls,hls,relu),
-#                     Dense(hls,d))
-#     pdealg = DeepBSDE(u0, σᵀ∇u, opt=opt)
-
-#     @time sol = solve(prob, 
-#                     pdealg,
-#                     EM(),
-#                     verbose=true, 
-#                     maxiters=100, 
-#                     trajectories=m,
-#                     dt=dt, 
-#                     pabstol = 1f-6) #TODO: fails
-
-#     analytical_sol = 57.3
-#     @test within_reference_error(sol.us, analytical_sol; rtol = 0.5)
-# end
 # TODO: implement a test with limits=true
