@@ -34,6 +34,17 @@ end
     sol = solve(prob, alg, EM(); dt = dt, trajectories = 1, maxiters = 1)
     @test sol.us == 2.5f0
     @test only(sol.losses) == 0.0f0
+
+    # For bias b, the loss is (b - 2.5)^2 in every trajectory.
+    # Descent at b = 1.5 with rate 0.25 gives b = 2 and loss 0.25.
+    @testset "optimizer update with $(typeof(ensemble))" for ensemble in (EnsembleSerial(), EnsembleThreads())
+        initial = Chain(Dense(zeros(Float32, 1, 1), Float32[1.5]))
+        zero_hedge = Chain(Dense(zeros(Float32, 1, 2), false), x -> 0.0f0 * x)
+        trainable = DeepBSDE(initial, zero_hedge; opt = Flux.Descent(0.25f0))
+        trained = solve(prob, trainable, EM(); dt = dt, trajectories = 4, maxiters = 1, ensemblealg = ensemble)
+        @test trained.us == 2.0f0
+        @test only(trained.losses) == 0.25f0
+    end
 end
 
 Random.seed!(100)
