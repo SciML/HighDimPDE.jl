@@ -154,8 +154,6 @@ function solve(
 
     # calculating SDE trajectories
     function sde_loop!(y0, y1, dWall)
-        randn!(dWall) # points normally distributed for brownian motion
-        x0_sample!(y1) # points for initial conditions
         for i in 1:size(dWall, 3)
             t = ts[N + 1 - i]
             dW = @view dWall[:, :, i]
@@ -184,9 +182,9 @@ function solve(
             for epoch in 1:_maxiters
                 y1 .= x0_batch
                 # generating sdes
+                randn!(dWall)
+                x0_sample!(y1)
                 if sde_ensemble
-                    randn!(dWall)
-                    x0_sample!(y1)
                     _deep_splitting_ensemble!(y0, y1, dWall, μ, σ, p, dt, ts, neumann_bc)
                 else
                     sde_loop!(y0, y1, dWall)
