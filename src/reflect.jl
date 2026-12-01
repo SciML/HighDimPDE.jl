@@ -138,9 +138,9 @@ function _rounded_reflection(::Type{BigFloat}, x::Rational)
     return BigFloat(n; precision = bits) / BigFloat(d; precision = bits)
 end
 
-function _rounded_reflection(::Type{T}, x::Rational{BigInt}) where {T <: Union{Float16, Float32, Float64}}
+function _rounded_reflection(::Type{T}, x::Rational) where {T <: Union{Float16, Float32, Float64}}
     iszero(x) && return zero(T)
-    n, d = numerator(x), denominator(x)
+    n, d = big(numerator(x)), big(denominator(x))
     magnitude = abs(n)
     power = ndigits(magnitude; base = 2) - ndigits(d; base = 2)
     below_power = power < 0 ? (magnitude << -power) < d : magnitude < (d << power)
@@ -149,6 +149,7 @@ function _rounded_reflection(::Type{T}, x::Rational{BigInt}) where {T <: Union{F
     end
     # Round the exact significand at the result type's spacing, including subnormal values.
     shift = max(power, exponent(floatmin(T))) - (precision(T) - 1)
-    scaled = shift < 0 ? (n << -shift) // d : n // (d << shift)
-    return ldexp(T(round(BigInt, scaled)), shift)
+    scaled = shift < 0 ? (magnitude << -shift) // d : magnitude // (d << shift)
+    rounded = ldexp(T(round(BigInt, scaled)), shift)
+    return n < 0 ? -rounded : rounded
 end

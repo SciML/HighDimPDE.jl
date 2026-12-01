@@ -116,6 +116,7 @@ end
     k = Int64(2)^53
     cases = (
         ("one-ULP overshoot", [0.0], [overshoot], -1.0, 1.0, [2.0 - overshoot]),
+        ("one-ULP overshoot from the opposite wall", [-1.0], [overshoot], -1.0, 1.0, [2.0 - overshoot]),
         ("outward step from both walls", [-1.0, 1.0], [-overshoot, overshoot], -1.0, 1.0, [overshoot - 2.0, 2.0 - overshoot]),
         (
             "simultaneous multi-crossing batch", zeros(2, 2), [7.0 -10.25; -7.0 10.25],
@@ -150,6 +151,17 @@ end
     end
 
     @test HighDimPDE._reflect_outs([0.0], [1.0e20], -1.0, 1.0) == [0.0]
+
+    @testset "IEEE float rational rounding" begin
+        k = Int64(2)^54
+        endpoint = (k + 3) // (k + 1)
+        @test HighDimPDE._reflect_outs([0.0, 0.0], [endpoint, -endpoint], 0.0, 2.0) == [1.0, 1.0]
+        @test HighDimPDE._reflect_outs(Float16[0], [65537 // 65536], Float16(0), Float16(2)) == Float16[1]
+
+        result = only(HighDimPDE._reflect_outs(Float16[0], [1 // 2^26], Float16(-1), Float16(0)))
+        @test iszero(result)
+        @test signbit(result)
+    end
 
     @testset "BigFloat rational rounding" begin
         setprecision(BigFloat, 3) do
