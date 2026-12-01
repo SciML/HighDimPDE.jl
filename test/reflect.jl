@@ -151,6 +151,14 @@ end
 
     @test HighDimPDE._reflect_outs([0.0], [1.0e20], -1.0, 1.0) == [0.0]
 
+    @testset "BigFloat rational rounding" begin
+        setprecision(BigFloat, 3) do
+            a = [BigFloat(0)]
+            @test HighDimPDE._reflect_outs(a, [31 // 11], 0, 1) == BigFloat[0.875]
+            @test HighDimPDE._reflect_outs(a, [9 // 11], 0, 1) == BigFloat[0.875]
+        end
+    end
+
     @testset "floating point result precision" begin
         setprecision(BigFloat, 24) do
             for T in (Float16, Float32, Float64)

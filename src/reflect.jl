@@ -118,7 +118,7 @@ function _reflect_outs(a, b, s, e)
     return map(b) do x
         isfinite(x) || throw(ArgumentError("b must contain only finite values"))
         result = if s <= x <= e
-            convert(result_type, x)
+            _rounded_reflection(result_type, x)
         else
             offset = mod(Rational{BigInt}(x) - lower, period)
             reflected = offset <= width ? lower + offset : upper - (offset - width)
@@ -130,6 +130,13 @@ function _reflect_outs(a, b, s, e)
 end
 
 _rounded_reflection(T, x) = convert(T, x)
+
+function _rounded_reflection(::Type{BigFloat}, x::Rational)
+    n, d = numerator(x), denominator(x)
+    # Represent the operands exactly so only the division rounds to the active precision.
+    bits = max(ndigits(n; base = 2), ndigits(d; base = 2))
+    return BigFloat(n; precision = bits) / BigFloat(d; precision = bits)
+end
 
 function _rounded_reflection(::Type{T}, x::Rational{BigInt}) where {T <: Union{Float16, Float32, Float64}}
     iszero(x) && return zero(T)
