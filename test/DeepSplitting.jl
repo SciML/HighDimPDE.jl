@@ -99,7 +99,9 @@ end
         ) # Neural network used by the scheme
 
         opt = OptimizationOptimisers.Adam(0.01) #optimiser
-        alg = DeepSplitting(nn, opt = opt)
+        # Refine the one-dimensional fit near the minimum of the quadratic.
+        λs = d == 1 ? (0.01, 0.001) : nothing
+        alg = DeepSplitting(nn; opt, λs)
 
         f(y, v_y, ∇v_y, p, t) = 0.0f0 .* v_y #TODO: this fix is not nice
 
@@ -110,7 +112,7 @@ end
             prob, alg, dt,
             verbose = false,
             use_cuda = use_cuda,
-            maxiters = 1800,
+            maxiters = d == 1 ? 1200 : 1800,
             batch_size = batch_size,
             cuda_device = cuda_device
         )

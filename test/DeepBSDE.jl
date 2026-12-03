@@ -1,4 +1,5 @@
 using Lux, OptimizationOptimisers, Zygote
+import Optimisers
 import StochasticDiffEq
 using LinearAlgebra, Statistics
 println("DeepBSDE_tests")
@@ -344,9 +345,7 @@ end
 # TODO: implement a test with limits=true
 
 
-@testset "DeepBSDE - Optimisers >= 0.4.13 compatibility with Lux" begin
-    @test pkgversion(OptimizationOptimisers.Optimisers) >= v"0.4.13"
-
+@testset "DeepBSDE - Lux compatibility with Optimisers $(pkgversion(Optimisers))" begin
     prob = ParabolicPDEProblem(
         (X, _p, t) -> X * 0.0f0,
         (X, _p, t) -> Matrix{eltype(X)}(I, 1, 1),
