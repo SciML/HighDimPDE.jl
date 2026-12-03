@@ -6,7 +6,7 @@ Hamilton-Jacobi-Bellman equation that takes a few minutes on a laptop:
 ```@example deepbsde
 using HighDimPDE
 using SciMLBase: solve
-using Flux
+using Lux, OptimizationOptimisers
 using StochasticDiffEq
 using LinearAlgebra
 
@@ -23,18 +23,18 @@ f(X, u, σᵀ∇u, p, t) = -λ * sum(σᵀ∇u .^ 2)
 prob = ParabolicPDEProblem(μ_f, σ_f, x0, tspan; g, f)
 
 hls = 10 + d #hidden layer size
-opt = Flux.Adam(0.1)  #optimizer
+opt = OptimizationOptimisers.Adam(0.1)  #optimizer
 #sub-neural network approximating solutions at the desired point
-u0 = Flux.Chain(Dense(d, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, 1))
+u0 = Lux.Chain(Dense(d => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => 1))
 # sub-neural network approximating the spatial gradients at time point
-σᵀ∇u = Flux.Chain(Dense(d + 1, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, d))
+σᵀ∇u = Lux.Chain(Dense(d + 1 => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => d))
 pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 
 @time sol = solve(prob,
@@ -80,7 +80,7 @@ To get the solution above using the [`ParabolicPDEProblem`](@ref), we write:
 ```@example deepbsde2
 using HighDimPDE
 using SciMLBase: solve
-using Flux
+using Lux, OptimizationOptimisers
 using StochasticDiffEq
 using LinearAlgebra
 
@@ -99,22 +99,22 @@ prob = ParabolicPDEProblem(μ_f, σ_f, X0, tspan; g, f)
 #### Define the Solver Algorithm
 
 As described in the API docs, we now need to define our `DeepBSDE` algorithm
-by giving it the Flux.jl chains we want it to use for the neural networks.
+by giving it the Lux.jl chains we want it to use for the neural networks.
 `u0` needs to be a `d` dimensional -> 1 dimensional chain, while `σᵀ∇u`
 needs to be `d+1` dimensional to `d` dimensions. Thus we define the following:
 
 ```@example deepbsde2
 hls = 10 + d #hidden layer size
-opt = Flux.Adam(0.01)  #optimizer
+opt = OptimizationOptimisers.Adam(0.01)  #optimizer
 #sub-neural network approximating solutions at the desired point
-u0 = Flux.Chain(Dense(d, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, 1))
+u0 = Lux.Chain(Dense(d => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => 1))
 # sub-neural network approximating the spatial gradients at time point
-σᵀ∇u = Flux.Chain(Dense(d + 1, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, d))
+σᵀ∇u = Lux.Chain(Dense(d + 1 => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => d))
 pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 ```
 
@@ -156,20 +156,20 @@ prob = ParabolicPDEProblem(μ_f, σ_f, X0, tspan; g, f)
 ```
 
 As described in the API docs, we now need to define our `NNPDENS` algorithm
-by giving it the Flux.jl chains we want it to use for the neural networks.
+by giving it the Lux.jl chains we want it to use for the neural networks.
 `u0` needs to be a `d`-dimensional -> 1-dimensional chain, while `σᵀ∇u`
 needs to be `d+1`-dimensional to `d` dimensions. Thus we define the following:
 
 ```julia
 hls = 10 + d #hide layer size
-opt = Flux.Adam(0.001)
-u0 = Flux.Chain(Dense(d, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, 1))
-σᵀ∇u = Flux.Chain(Dense(d + 1, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, d))
+opt = OptimizationOptimisers.Adam(0.001)
+u0 = Lux.Chain(Dense(d => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => 1))
+σᵀ∇u = Lux.Chain(Dense(d + 1 => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => d))
 pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 ```
 

@@ -2,22 +2,32 @@
 $(DocStringExtensions.README)
 """
 module HighDimPDE
+using ADTypes: AutoZygote
+using ComponentArrays: ComponentArray, ComponentVector, getaxes
+import CUDA
 import DocStringExtensions
 using DocStringExtensions: SIGNATURES, TYPEDSIGNATURES
+using Functors: @functor, fmap
+using LinearAlgebra: dot
+using LuxCore: StatefulLuxLayer, apply, setup, testmode
+using MLDataDevices: cpu_device, gpu_device
+using Optimisers: AbstractRule, Adam, adjust
+import OptimizationBase
+import OptimizationOptimisers
+using PrecompileTools: @compile_workload, @setup_workload
+using Random: default_rng, rand!, randn!
 using SciMLBase: AbstractODEAlgorithm, AbstractODEProblem, AbstractSciMLProblem,
-    EnsembleProblem, EnsembleSerial, EnsembleThreads, SDEProblem
+    EnsembleProblem, EnsembleSerial, EnsembleThreads, OptimizationFunction,
+    OptimizationProblem, SDEProblem
 import SciMLBase: remake, solve
 import SciMLSensitivity
-using StochasticDiffEq: EM
 using Statistics: mean
-import Flux
-using Flux: cpu, gpu
-using LinearAlgebra: dot
-using Functors: @functor
-using PrecompileTools: @compile_workload, @setup_workload
+using StochasticDiffEq: EM
 import Tracker
-import CUDA
-using Random: rand!, randn!
+import Zygote
+
+_convert_eltype(::Type{T}, x) where {T} = fmap(a -> a isa AbstractArray{<:AbstractFloat} ? T.(a) : a, x)
+_mse(ŷ, y) = mean(abs2, ŷ .- y)
 
 abstract type HighDimPDEAlgorithm <: AbstractODEAlgorithm end
 abstract type AbstractPDEProblem <: AbstractSciMLProblem end

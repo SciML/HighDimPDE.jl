@@ -1,4 +1,4 @@
-using Flux, Zygote
+using Lux, OptimizationOptimisers, Zygote
 import StochasticDiffEq
 using LinearAlgebra, Statistics
 println("DeepBSDE_tests")
@@ -31,19 +31,19 @@ end
     prob = ParabolicPDEProblem(μ_f, σ_f, x0, tspan; g, f)
 
     hls = 10 + d #hidden layer size
-    opt = Flux.Optimise.Adam(0.05)  #optimizer
+    opt = OptimizationOptimisers.Adam(0.05)  #optimizer
     #sub-neural network approximating solutions at the desired point
-    u0 = Flux.Chain(
-        Dense(d, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, 1)
+    u0 = Lux.Chain(
+        Dense(d => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => 1)
     )
     # sub-neural network approximating the spatial gradients at time point
-    σᵀ∇u = Flux.Chain(
-        Dense(d + 1, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, d)
+    σᵀ∇u = Lux.Chain(
+        Dense(d + 1 => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => d)
     )
     pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 
@@ -79,18 +79,18 @@ end
     prob = ParabolicPDEProblem(μ_f, σ_f, x0, tspan; g, f)
 
     hls = 10 + d #hidden layer size
-    opt = Flux.Optimise.Adam(0.005)  #optimizer
+    opt = OptimizationOptimisers.Adam(0.005)  #optimizer
     #sub-neural network approximating solutions at the desired point
-    u0 = Flux.Chain(
-        Dense(d, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, 1)
+    u0 = Lux.Chain(
+        Dense(d => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => 1)
     )
     # sub-neural network approximating the spatial gradients at time point
-    σᵀ∇u = Flux.Chain(
-        Dense(d + 1, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, d)
+    σᵀ∇u = Lux.Chain(
+        Dense(d + 1 => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => d)
     )
     pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 
@@ -129,17 +129,17 @@ end
     prob = ParabolicPDEProblem(μ_f, σ_f, x0, tspan; g, f)
 
     hls = 10 + d #hide layer size
-    opt = Flux.Optimise.Adam(0.001)
-    u0 = Flux.Chain(
-        Dense(d, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, 1)
+    opt = OptimizationOptimisers.Adam(0.001)
+    u0 = Lux.Chain(
+        Dense(d => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => 1)
     )
-    σᵀ∇u = Flux.Chain(
-        Dense(d + 1, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, d)
+    σᵀ∇u = Lux.Chain(
+        Dense(d + 1 => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => d)
     )
     pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 
@@ -175,19 +175,19 @@ end
     prob = ParabolicPDEProblem(μ_f, σ_f, x0, tspan; g, f)
 
     hls = 20 + d #hidden layer size
-    opt = Flux.Optimise.Adam(5^-3)  #optimizer
+    opt = OptimizationOptimisers.Adam(5^-3)  #optimizer
     #sub-neural network approximating solutions at the desired point
-    u0 = Flux.Chain(
-        Dense(d, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, 1)
+    u0 = Lux.Chain(
+        Dense(d => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => 1; init_weight = glorot_uniform, init_bias = zeros32)
     )
 
     # sub-neural network approximating the spatial gradients at time point
-    σᵀ∇u = Flux.Chain(
-        Dense(d + 1, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, d)
+    σᵀ∇u = Lux.Chain(
+        Dense(d + 1 => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => d; init_weight = glorot_uniform, init_bias = zeros32)
     )
     pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 
@@ -224,21 +224,21 @@ end
 
     # TODO: This is a very large neural networks which size must be reduced.
     hls = 256 #hidden layer size
-    opt = Flux.Optimise.Adam(0.1)  #optimizer
+    opt = OptimizationOptimisers.Adam(0.1)  #optimizer
     #sub-neural network approximating solutions at the desired point
-    u0 = Flux.Chain(
-        Dense(d, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, 1)
+    u0 = Lux.Chain(
+        Dense(d => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => 1; init_weight = glorot_uniform, init_bias = zeros32)
     )
     # sub-neural network approximating the spatial gradients at time point
-    σᵀ∇u = Flux.Chain(
-        Dense(d + 1, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, d)
+    σᵀ∇u = Lux.Chain(
+        Dense(d + 1 => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => hls, relu; init_weight = glorot_uniform, init_bias = zeros32),
+        Dense(hls => d; init_weight = glorot_uniform, init_bias = zeros32)
     )
     pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 
@@ -307,20 +307,20 @@ end
     prob = ParabolicPDEProblem(μ_f, σ_f, x0, tspan; g, f)
 
     hls = 256 #hidden layer size
-    opt = Flux.Optimise.Adam(0.008)  #optimizer
+    opt = OptimizationOptimisers.Adam(0.008)  #optimizer
     #sub-neural network approximating solutions at the desired point
-    u0 = Flux.Chain(
-        Dense(d, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, 1)
+    u0 = Lux.Chain(
+        Dense(d => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => 1)
     )
 
     # sub-neural network approximating the spatial gradients at time point
-    σᵀ∇u = Flux.Chain(
-        Dense(d + 1, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, hls, relu),
-        Dense(hls, d)
+    σᵀ∇u = Lux.Chain(
+        Dense(d + 1 => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => hls, relu),
+        Dense(hls => d)
     )
     pdealg = DeepBSDE(u0, σᵀ∇u, opt = opt)
 
@@ -342,3 +342,26 @@ end
     @test error_l2 < 1.0 #TODO: this is a too large relative error
 end
 # TODO: implement a test with limits=true
+
+
+@testset "DeepBSDE - Optimisers >= 0.4.13 compatibility with Lux" begin
+    @test pkgversion(OptimizationOptimisers.Optimisers) >= v"0.4.13"
+
+    prob = ParabolicPDEProblem(
+        (X, _p, t) -> X * 0.0f0,
+        (X, _p, t) -> Matrix{eltype(X)}(I, 1, 1),
+        Float32[1.0],
+        (0.0f0, 0.2f0);
+        g = X -> sum(X .^ 2),
+        f = (X, u, σᵀ∇u, _p, t) -> 0.0f0
+    )
+    pdealg = DeepBSDE(
+        Lux.Chain(Lux.Dense(1 => 4, relu), Lux.Dense(4 => 1)),
+        Lux.Chain(Lux.Dense(2 => 4, relu), Lux.Dense(4 => 1));
+        opt = OptimizationOptimisers.Adam(0.01)
+    )
+    sol = solve(prob, pdealg, StochasticDiffEq.EM(); maxiters = 2, trajectories = 5, dt = 0.1f0)
+    @test isfinite(sol.us)
+    @test all(isfinite, sol.losses)
+    @test sol.ufuns isa Lux.StatefulLuxLayer
+end

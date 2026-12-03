@@ -12,7 +12,7 @@ g(t, x) =  e^{-rt}max\lbrace max\lbrace x1, ... , xd \rbrace − K, 0\rbrace
 We define the parameters, drift function and the diffusion function for the dynamics of the option.
 
 ```@example nnstopping
-using HighDimPDE, Flux, StochasticDiffEq
+using HighDimPDE, Lux, OptimizationOptimisers, StochasticDiffEq
 using SciMLBase: solve
 d = 3 # Number of assets in the stock
 r = 0.05 # interest rate
@@ -47,7 +47,7 @@ We provide the payoff function with a keyword argument `payoff`
 And now we define our models:
 
 ```@example nnstopping
-models = [Chain(Dense(d + 1, 32, tanh), BatchNorm(32, tanh), Dense(32, 1, sigmoid))
+models = [Chain(Dense(d + 1 => 32, tanh), BatchNorm(32, tanh), Dense(32 => 1, sigmoid))
           for i in 1:N]
 ```
 
@@ -59,7 +59,7 @@ The number of models should be equal to the time discretization.
 And finally we define our optimizer and algorithm, and call `solve`:
 
 ```@example nnstopping
-opt = Flux.Adam(0.01)
+opt = OptimizationOptimisers.Adam(0.01)
 alg = NNStopping(models, opt)
 
 sol = solve(

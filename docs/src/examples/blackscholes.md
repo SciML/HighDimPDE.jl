@@ -24,20 +24,20 @@ prob = PIDEProblem(g, f, μ_f, σ_f, X0, tspan)
 ```
 
 As described in the API docs, we now need to define our `NNPDENS` algorithm
-by giving it the Flux.jl chains we want it to use for the neural networks.
+by giving it the Lux.jl chains we want it to use for the neural networks.
 `u0` needs to be a `d`-dimensional -> 1-dimensional chain, while `σᵀ∇u`
 needs to be `d+1`-dimensional to `d` dimensions. Thus we define the following:
 
 ```julia
 hls = 10 + d #hide layer size
-opt = Flux.Adam(0.001)
-u0 = Flux.Chain(Dense(d, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, 1))
-σᵀ∇u = Flux.Chain(Dense(d + 1, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, d))
+opt = OptimizationOptimisers.Adam(0.001)
+u0 = Lux.Chain(Dense(d => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => 1))
+σᵀ∇u = Lux.Chain(Dense(d + 1 => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => d))
 pdealg = NNPDENS(u0, σᵀ∇u, opt = opt)
 ```
 
