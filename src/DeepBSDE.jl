@@ -27,15 +27,15 @@ m = 30 # number of trajectories (batch size)
 
 r = 0.05f0
 sigma = 0.4f0
-f(X, u, σᵀ∇u, p, t) = r * (u - sum(X .* σᵀ∇u))
+f(X, u, σᵀ∇u, p, t) = r * (sum(σᵀ∇u) / sigma - u)
 g(X) = sum(X .^ 2)
 μ_f(X, p, t) = zero(X) #Vector d x 1
 σ_f(X, p, t) = Diagonal(sigma * X) #Matrix d x d
 prob = ParabolicPDEProblem(μ_f, σ_f, x0, tspan; g, f)
 
 hls = 10 + d #hidden layer size
-opt = OptimizationOptimisers.Adam(0.001)
-u0 = Lux.Chain(Lux.Dense(d => hls, relu), Lux.Dense(hls => hls, relu), Lux.Dense(hls => 1))
+opt = OptimizationOptimisers.Adam(0.01)
+u0 = Lux.Chain(Lux.Dense(d => hls, tanh), Lux.Dense(hls => hls, tanh), Lux.Dense(hls => 1))
 σᵀ∇u = Lux.Chain(Lux.Dense(d + 1 => hls, relu), Lux.Dense(hls => hls, relu),
     Lux.Dense(hls => hls, relu), Lux.Dense(hls => d))
 pdealg = DeepBSDE(u0, σᵀ∇u; opt = opt)

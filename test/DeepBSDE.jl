@@ -122,18 +122,23 @@ end
 
     r = 0.05f0
     sigma = 0.4f0
-    f(X, u, σᵀ∇u, p, t) = r * (u - sum(X .* σᵀ∇u))
+    f(X, u, σᵀ∇u, p, t) = r * (sum(σᵀ∇u) / sigma - u)
 
     g(X) = sum(X .^ 2)
     μ_f(X, p, t) = zero(X) #Vector d x 1
     σ_f(X, p, t) = Diagonal(sigma * X) |> Matrix #Matrix d x d
     prob = ParabolicPDEProblem(μ_f, σ_f, x0, tspan; g, f)
 
+    scale = exp((r + sigma^2) * (tspan[end] - tspan[1]))
+    analytical_sol = scale * g(x0)
+    exact_z = 2 * sigma * scale .* abs2.(x0)
+    @test f(x0, analytical_sol, exact_z', nothing, tspan[1]) ≈ r * analytical_sol
+
     hls = 10 + d #hide layer size
-    opt = OptimizationOptimisers.Adam(0.001)
+    opt = OptimizationOptimisers.Adam(0.01)
     u0 = Lux.Chain(
-        Dense(d => hls, relu),
-        Dense(hls => hls, relu),
+        Dense(d => hls, tanh),
+        Dense(hls => hls, tanh),
         Dense(hls => 1)
     )
     σᵀ∇u = Lux.Chain(
@@ -155,11 +160,9 @@ end
         pabstol = 1.0f-6
     )
 
-    u_analytical(x, t) = exp((r + sigma^2) .* (tspan[end] .- tspan[1])) .* sum(x .^ 2)
-    analytical_sol = u_analytical(x0, tspan[1])
     error_l2 = rel_error_l2(sol.us, analytical_sol)
     println("error_l2 = ", error_l2, "\n")
-    @test error_l2 < 1.0 # TODO: this fails
+    @test error_l2 < 1.0
 end
 
 @testset "DeepBSDE - Black-Scholes-Barenblatt equation" begin

@@ -148,23 +148,23 @@ X0 = repeat([1.0f0, 0.5f0], div(d, 2)) # initial value of stochastic state
 tspan = (0.0f0, 1.0f0)
 r = 0.05f0
 sigma = 0.4f0
-f(X, u, σᵀ∇u, p, t) = r * (u - sum(X .* σᵀ∇u))
+f(X, u, σᵀ∇u, p, t) = r * (sum(σᵀ∇u) / sigma - u)
 g(X) = sum(X .^ 2)
 μ_f(X, p, t) = zero(X) #Vector d x 1
 σ_f(X, p, t) = Diagonal(sigma * X) #Matrix d x d
 prob = ParabolicPDEProblem(μ_f, σ_f, X0, tspan; g, f)
 ```
 
-As described in the API docs, we now need to define our `NNPDENS` algorithm
+As described in the API docs, we now need to define our `DeepBSDE` algorithm
 by giving it the Lux.jl chains we want it to use for the neural networks.
 `u0` needs to be a `d`-dimensional -> 1-dimensional chain, while `σᵀ∇u`
 needs to be `d+1`-dimensional to `d` dimensions. Thus we define the following:
 
 ```julia
 hls = 10 + d #hide layer size
-opt = OptimizationOptimisers.Adam(0.001)
-u0 = Lux.Chain(Dense(d => hls, relu),
-    Dense(hls => hls, relu),
+opt = OptimizationOptimisers.Adam(0.01)
+u0 = Lux.Chain(Dense(d => hls, tanh),
+    Dense(hls => hls, tanh),
     Dense(hls => 1))
 σᵀ∇u = Lux.Chain(Dense(d + 1 => hls, relu),
     Dense(hls => hls, relu),
