@@ -1,0 +1,81 @@
+name: Documentation
+
+on:
+  push:
+    branches:
+      - main
+    tags: ['v[0-9]*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Skip intermediate builds: always.
+  # Cancel intermediate builds: only if it is a pull request build.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - &check-workflow
+        name: Test documentation workflow routing
+        run: ruby .github/tests/documentation_workflow.rb
+      - &setup-julia
+        uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - &cache
+        uses: julia-actions/cache@v2
+        with:
+          delete-old-caches: 'false'
+      - &install
+        name: Install dependencies
+        shell: julia --color=yes --project=docs/ {0}
+        run: |
+          using Pkg
+          Pkg.develop(PackageSpec(path=pwd()))
+          Pkg.instantiate()
+      - name: Build documentation
+        run: &build-command julia --color=yes --project=docs/ docs/make.jl
+
+  publish:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+      github.event_name == 'push' && github.ref_type == 'tag' ||
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *check-workflow
+      - name: Check publishing ref
+        id: publish-ref
+        # GitHub Actions compares strings case-insensitively. Git refs are case-sensitive.
+        shell: bash
+        run: |
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main|workflow_dispatch:refs/heads/main) ;;
+            push:refs/tags/*)
+              version_tag='^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+              [[ "$GITHUB_REF" =~ $version_tag ]] || exit 0
+              ;;
+            *) exit 0 ;;
+          esac
+          echo 'allowed=true' >> "$GITHUB_OUTPUT"
+      - *setup-julia
+      - *cache
+      - *install
+      - name: Build and deploy
+        env:
+          DOCUMENTER_KEY: ${{ steps.publish-ref.outputs.allowed == 'true' && secrets.DOCUMENTER_KEY || '' }}
+        run: *build-command
