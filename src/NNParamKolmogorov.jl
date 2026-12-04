@@ -2,16 +2,16 @@
 Algorithm for solving paramateric families of Kolmogorov Equations.
 
 # Fields
-- `chain`: neural network trained over state, time, and sampled PDE parameters.
-- `opt`: Flux optimizer rule used to train `chain`.
+- `chain`: Lux neural network trained over state, time, and sampled PDE parameters.
+- `opt`: Optimization.jl / Optimisers.jl optimizer used to train `chain`.
 
 # Arguments
-- `chain`: neural network with a d-dimensional output.
+- `chain`: Lux neural network with a d-dimensional output.
 - `opt`: optimizer used to train the neural network.
 
 # Examples
 ```julia
-alg = NNParamKolmogorov(Flux.Chain(Flux.Dense(5, 1)))
+alg = NNParamKolmogorov(Lux.Chain(Lux.Dense(5 => 1)))
 ```
 
 [1] Berner Julius et al. "Numerically solving parametric families of high-dimensional Kolmogorov partial differential equations via deep learning."
@@ -21,7 +21,7 @@ struct NNParamKolmogorov{C, O} <: HighDimPDEAlgorithm
     opt::O
 end
 
-NNParamKolmogorov(chain; opt = Flux.Adam(0.1)) = NNParamKolmogorov(chain, opt)
+NNParamKolmogorov(chain; opt = Adam(0.1)) = NNParamKolmogorov(chain, opt)
 
 """
 $(TYPEDSIGNATURES)
@@ -55,6 +55,8 @@ function solve(
         dps = (0.01,),
         dt,
         dx,
+        rng = default_rng(),
+        adtype = AutoZygote(),
         kwargs...
     )
     tspan = prob.tspan
@@ -152,24 +154,36 @@ function solve(
     # Y = reduce(hcat, phi.(eachcol(x_sde)))
     Y = reduce(hcat, phi.(eachcol(Array(sol)), ps_phi_iterator))
 
-    Y = use_gpu ? Y |> gpu : Y
-    train_data = use_gpu ? train_data |> gpu : train_data
-    #MSE Loss Function
-    loss(m, x, y) = Flux.mse(m(x), y)
+    cdev = cpu_device()
+    dev = use_gpu ? gpu_device() : cdev
+    Tel = eltype(train_data)
+    ps, st = setup(rng, chain)
+    ps = _convert_eltype(Tel, ps)
+    st = _convert_eltype(Tel, st)
+    θ0 = ComponentVector(ps) |> dev
+    st_ref = Ref(st |> dev)
+
+    Y = dev(Y)
+    train_data = dev(train_data)
 
     losses = AbstractFloat[]
 
-    opt_state = Flux.setup(opt, chain)
-    for epoch in 1:maxiters
-        gs = Flux.gradient(chain) do model
-            loss(model, train_data, Y)
+    optf = OptimizationFunction(adtype) do θ, _
+        ŷ, st_new = apply(chain, train_data, θ, st_ref[])
+        Zygote.ignore() do
+            st_ref[] = st_new
         end
-        Flux.update!(opt_state, chain, gs[1])
-        l = loss(chain, train_data, Y)
-        @info "Current Epoch: $epoch Current Loss: $l"
-        push!(losses, l)
+        return _mse(ŷ, Y)
     end
+    optprob = OptimizationProblem(optf, θ0)
+    cb = function (state, l)
+        push!(losses, l)
+        verbose && @info "Current Epoch: $(state.iter) Current Loss: $l"
+        return l < abstol
+    end
+    res = solve(optprob, opt; maxiters = maxiters, callback = cb, save_best = false)
 
+    trained = StatefulLuxLayer{true}(chain, res.u, testmode(st_ref[]))
     sol_func = (
         x0,
         t,
@@ -183,9 +197,9 @@ function solve(
             return nothing
         end
         ps = filter(x -> !isnothing(x), ps)
-        chain(vcat(reshape(t, :, 1), reshape(x0, :, 1), ps...))
+        trained(vcat(reshape(t, :, 1), reshape(x0, :, 1), ps...))
     end
 
-    train_out = chain(train_data)
+    train_out = trained(train_data)
     return PIDESolution(xi, ts, losses, train_out, sol_func, nothing)
 end #solve

@@ -27,6 +27,6 @@ jobs:
       - uses: MilesCranmer/AirspeedVelocity.jl@action-v1
         with:
           julia-version: ${{ matrix.version }}
-          script: "benchmark/benchmarks.jl"
-          extra-pkgs: "Flux,SciMLBase,StableRNGs"
+          script: "benchmark/run.jl"
+          extra-pkgs: "Flux,Lux,OptimizationOptimisers,SciMLBase,StableRNGs"
           job-summary: true

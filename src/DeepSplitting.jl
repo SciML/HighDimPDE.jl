@@ -1,19 +1,19 @@
 """
-    DeepSplitting(nn; K = 1, opt = Flux.Adam(0.01), λs = nothing, mc_sample = NoSampling())
+    DeepSplitting(nn; K = 1, opt = Adam(0.01), λs = nothing, mc_sample = NoSampling())
 
 Deep splitting algorithm.
 
 # Fields
-- `nn`: trainable neural-network approximation for one splitting step.
+- `nn`: Lux neural-network approximation for one splitting step.
 - `K`: number of Monte Carlo samples used for the nonlocal contribution.
-- `opt`: Flux optimizer rule used for each training phase.
+- `opt`: Optimization.jl / Optimisers.jl optimizer used for each training phase.
 - `λs`: optional learning rates applied in sequence; `nothing` retains the optimizer rule's rate.
 - `mc_sample!`: Monte Carlo sampling strategy for the nonlocal term.
 
 # Arguments
-* `nn`: a [Flux.Chain](https://fluxml.ai/Flux.jl/stable/reference/models/layers/#Flux.Chain), or more generally a [functor](https://github.com/FluxML/Functors.jl).
+* `nn`: a [Lux.Chain](https://lux.csail.mit.edu/stable/api/Lux/layers#Lux.Chain) or any `LuxCore.AbstractLuxLayer`.
 * `K`: the number of Monte Carlo integrations.
-* `opt`: optimizer to be used. By default, `Flux.Adam(0.01)`.
+* `opt`: optimizer to be used. By default, `Adam(0.01)`.
 * `λs`: the learning rates, used sequentially. Defaults to a single value taken from `opt`.
 * `mc_sample::MCSampling` : sampling method for Monte Carlo integrations of the non-local term. Can be `UniformSampling(a,b)`, `NormalSampling(σ_sampling, shifted)`, or `NoSampling` (by default).
 
@@ -23,10 +23,10 @@ d = 10 # size of the sample
 hls = d + 50 # hidden layer size
 
 # Neural network used by the scheme
-nn = Flux.Chain(Flux.Dense(d, hls, tanh),
-    Flux.Dense(hls, hls, tanh), Flux.Dense(hls, 1, x -> x^2))
+nn = Lux.Chain(Lux.Dense(d => hls, tanh),
+    Lux.Dense(hls => hls, tanh), Lux.Dense(hls => 1, x -> x^2))
 
-alg = DeepSplitting(nn; K = 10, opt = Flux.Adam(), λs = [5e-3, 1e-3],
+alg = DeepSplitting(nn; K = 10, opt = OptimizationOptimisers.Adam(), λs = [5e-3, 1e-3],
     mc_sample = UniformSampling(zeros(d), ones(d)))
 ```
 """
@@ -41,7 +41,7 @@ end
 function DeepSplitting(
         nn;
         K = 1,
-        opt = Flux.Adam(0.01),
+        opt = Adam(0.01),
         λs = nothing,
         mc_sample = NoSampling()
     )
@@ -72,20 +72,23 @@ function solve(
         maxiters = 300,
         use_cuda = false,
         cuda_device = nothing,
-        verbose_rate = 100
+        verbose_rate = 100,
+        rng = default_rng(),
+        adtype = AutoZygote()
     )
+    cdev = cpu_device()
     if use_cuda
         if CUDA.functional()
             @info "Training on CUDA GPU"
             CUDA.allowscalar(false)
             !isnothing(cuda_device) ? CUDA.device!(cuda_device) : nothing
-            _device = Flux.gpu
+            _device = gpu_device()
         else
             error("CUDA not functional, deactivate `use_cuda` and retry")
         end
     else
         @info "Training on CPU"
-        _device = Flux.cpu
+        _device = cdev
     end
 
     ## unbin stuff
@@ -108,20 +111,19 @@ function solve(
     T = eltype(x0)
 
     # neural network model
-    nn = alg.nn |> _device
+    nn = alg.nn
     vi = g
-    # fix for deepcopy
-    vj = Flux.fmap(nn) do x
-        x isa AbstractArray && return copy(x)
-        x
-    end
-    θ, re = Flux.destructure(vj)
+    ps, st = setup(rng, nn)
+    ps = _convert_eltype(T, ps)
+    st = _convert_eltype(T, st)
+    θ = ComponentVector(ps) |> _device
+    st_ref = Ref(st |> _device)
 
     dt = convert(T, dt)
     ts = prob.tspan[1]:(dt - eps(T)):prob.tspan[2]
     N = length(ts) - 1
 
-    usol = [g(x0 |> cpu)[]]
+    usol = [g(x0 |> cdev)[]]
     nns = Any[g]
     losses = [Vector{eltype(prob.x)}() for net in 1:(N + 1)]
 
@@ -135,17 +137,15 @@ function solve(
     eltype(mc_sample!) == T || !_integrate(mc_sample!) ? nothing :
         error("Element type of `mc_sample` not the same as element type of `x`")
 
-    function splitting_model(θ, y0, y1, z, t)
-        # TODO: for now hardcoded because of a bug in Zygote differentiation rules for adjoints
-        # vi_y1, ∇vi = Zygote.pullback(vi, y1)
-        # _int = reshape(sum(f(y1, z, vi_y1, vi(z), ∇vi(y1)[1], ∇vi(z)[1], p, t), dims = 3), 1, :)
-        ∇vi(x) = [0.0f0]
-        _int = reshape(sum(f(y1, z, vi(y1), vi(z), ∇vi(y1), ∇vi(z), p, t), dims = 3), 1, :)
-        return re(θ)(y0) - (vi(y1) + dt * _int / K)
-    end
+    # TODO: for now hardcoded because of a bug in Zygote differentiation rules for adjoints
+    ∇vi(x) = [zero(T)]
 
-    function loss(θ, y0, y1, z, t)
-        u = splitting_model(θ, y0, y1, z, t)
+    function loss(θ_, y0, target)
+        y_pred, st_new = apply(nn, y0, θ_, st_ref[])
+        Zygote.ignore() do
+            st_ref[] = st_new
+        end
+        u = y_pred - target
         return sum(u .^ 2) / batch_size
     end
 
@@ -175,51 +175,53 @@ function solve(
         _maxiters = length(maxiters) > 1 ? maxiters[min(net, 2)] : maxiters[]
 
         for λ in (isnothing(λs) ? (nothing,) : λs)
-            opt_net = Flux.setup(opt, θ)
-            !isnothing(λ) && Flux.adjust!(opt_net, λ)
-            verbose && println("Training started with ", typeof(opt), " and λ :", λ)
-            for epoch in 1:_maxiters
-                y1 .= x0_batch
-                # generating sdes
-                sde_loop!(y0, y1, dWall)
-
-                if _integrate(mc_sample!)
-                    # generating z for MC non local integration
-                    mc_sample!(z, y1)
+            _opt = (!isnothing(λ) && opt isa AbstractRule) ? adjust(opt, λ) : opt
+            verbose && println("Training started with ", typeof(_opt), " and λ :", λ)
+            optf = let vi_cur = vi, dWall = dWall, t = t
+                OptimizationFunction(adtype) do θ_, _
+                    target = Zygote.ignore() do
+                        y1 .= x0_batch
+                        sde_loop!(y0, y1, dWall)
+                        if _integrate(mc_sample!)
+                            mc_sample!(z, y1)
+                        end
+                        _int = reshape(
+                            sum(
+                                f(y1, z, vi_cur(y1), vi_cur(z), ∇vi(y1), ∇vi(z), p, t),
+                                dims = 3
+                            ),
+                            1, :
+                        )
+                        return vi_cur(y1) + dt * _int / K
+                    end
+                    return loss(θ_, y0, target)
                 end
-
-                # training
-                gs = Flux.gradient(θ) do θ_
-                    loss(θ_, y0, y1, z, t)
-                end
-                Flux.update!(opt_net, θ, gs[1])
-
-                # report on training
-                if epoch % verbose_rate == 1
-                    l = loss(θ, y0, y1, z, t) # explicitly computing loss every verbose_rate
+            end
+            cb = function (state, l)
+                stop = false
+                if state.iter % verbose_rate == 1
                     verbose && println("Current loss is: $l")
                     push!(losses[net], l)
                     if l < abstol
-                        break
+                        stop = true
                     end
                 end
-                if epoch == maxiters
-                    l = loss(θ, y0, y1, z, t)
+                if state.iter == _maxiters
                     push!(losses[net + 1], l)
                     verbose && println("Final loss for step $(net) / $(N) is: $l")
                 end
+                return stop
             end
+            optprob = OptimizationProblem(optf, θ)
+            res = solve(optprob, _opt; maxiters = _maxiters, callback = cb, save_best = false)
+            θ = res.u
         end
-        # saving
-        # fix for deepcopy
-        vj = re(θ)
-        vi = Flux.fmap(vj) do x
-            x isa AbstractArray && return copy(x)
-            x
-        end
-        # vj = deepcopy(nn)
-        push!(usol, cpu(vi(reshape(x0, d, 1)))[])
-        push!(nns, vi |> cpu)
+        θ_prev = deepcopy(θ)
+        st_prev = testmode(st_ref[])
+        vi = x -> first(apply(nn, x, θ_prev, st_prev))
+        trained_layer = StatefulLuxLayer{true}(nn, θ_prev, st_prev)
+        push!(usol, cdev(vi(reshape(x0, d, 1)))[])
+        push!(nns, cdev(trained_layer))
     end
 
     # return
