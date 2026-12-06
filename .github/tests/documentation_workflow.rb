@@ -38,6 +38,14 @@ jobs = workflow.fetch("jobs")
 sentinel = "sentinel-deployment-key"
 errors = []
 
+publisher = jobs.fetch("publish")
+queue = publisher.fetch("concurrency", {})
+group = queue.fetch("group", "")
+if workflow.key?("concurrency") || group.empty? || group.include?("${{") ||
+    queue["queue"] != "max" || queue.fetch("cancel-in-progress", false) != false
+  errors << "expected one fixed publishing concurrency group with the maximum pending queue"
+end
+
 cases = [
   ["draft PR", "pull_request", "refs/pull/1/merge", "", true],
   ["ready PR", "pull_request", "refs/pull/2/merge", "", true],
@@ -82,9 +90,20 @@ cases.each do |label, event, ref, expected_key, expected_trigger|
   end
 
   job, step = builds.first
+  steps = job.fetch("steps")
+  ruby_setup = steps.index { |candidate| candidate.fetch("uses", "").start_with?("ruby/setup-ruby@") }
+  workflow_test = steps.index { |candidate| candidate["run"] == "ruby .github/tests/documentation_workflow.rb" }
+  unless ruby_setup && workflow_test && ruby_setup < workflow_test &&
+      steps[ruby_setup].dig("with", "ruby-version") && selected?(steps[ruby_setup], context)
+    errors << "#{label}: expected Ruby setup before the workflow test"
+  end
+
   env = [workflow, job, step].reduce({}) { |vars, config| vars.merge(config.fetch("env", {})) }
   key = deployment_key(env.fetch("DOCUMENTER_KEY", ""), job, event, ref, sentinel)
   errors << "#{label}: expected key #{expected_key.inspect}, got #{key.inspect}" unless key == expected_key
+  if expected_key == sentinel && job != publisher
+    errors << "#{label}: expected the shared publishing queue"
+  end
   next unless expected_key.empty?
 
   checkout = job.fetch("steps").find { |candidate| candidate.fetch("uses", "").start_with?("actions/checkout@") }
