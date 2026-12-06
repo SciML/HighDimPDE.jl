@@ -81,7 +81,7 @@ Let's solve the previous equation with [`DeepSplitting`](@ref deepsplitting).
 ```@example DeepSplitting_non_local_PDE
 using HighDimPDE
 using SciMLBase: solve
-using Flux # needed to define the neural network
+using Lux, OptimizationOptimisers # needed to define the neural network and optimizer
 
 ## Definition of the problem
 d = 10 # dimension of the problem
@@ -98,11 +98,11 @@ prob = PIDEProblem(μ, σ, x0, tspan, g, f;
 ## Definition of the neural network to use
 hls = d + 50 #hidden layer size
 
-nn = Flux.Chain(Dense(d, hls, tanh),
-    Dense(hls, hls, tanh),
-    Dense(hls, 1)) # neural network used by the scheme
+nn = Lux.Chain(Dense(d => hls, tanh),
+    Dense(hls => hls, tanh),
+    Dense(hls => 1)) # neural network used by the scheme
 
-opt = Flux.Adam(1e-2)
+opt = OptimizationOptimisers.Adam(1e-2)
 
 ## Definition of the algorithm
 alg = DeepSplitting(nn,

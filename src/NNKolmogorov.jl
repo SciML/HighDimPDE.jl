@@ -2,16 +2,16 @@
 Algorithm for solving Kolmogorov Equations.
 
 # Fields
-- `chain`: neural network trained to approximate the terminal-value expectation.
-- `opt`: Flux optimizer rule used to train `chain`.
+- `chain`: Lux neural network trained to approximate the terminal-value expectation.
+- `opt`: Optimization.jl / Optimisers.jl optimizer used to train `chain`.
 
  # Arguments
-- `chain`: neural network with a d-dimensional output.
+- `chain`: Lux neural network with a d-dimensional output.
 - `opt`: optimizer used to train the neural network.
 
 # Examples
 ```julia
-alg = NNKolmogorov(Flux.Chain(Flux.Dense(2, 1)))
+alg = NNKolmogorov(Lux.Chain(Lux.Dense(2 => 1)))
 ```
 
 [1]Beck, Christian, et al. "Solving stochastic differential equations and Kolmogorov equations by means of deep learning." arXiv preprint arXiv:1806.00421 (2018).
@@ -20,7 +20,7 @@ struct NNKolmogorov{C, O} <: HighDimPDEAlgorithm
     chain::C
     opt::O
 end
-NNKolmogorov(chain; opt = Flux.Adam(0.1)) = NNKolmogorov(chain, opt)
+NNKolmogorov(chain; opt = Adam(0.1)) = NNKolmogorov(chain, opt)
 
 """
 $(TYPEDSIGNATURES)
@@ -52,6 +52,8 @@ function solve(
         use_gpu = false,
         dt,
         dx,
+        rng = default_rng(),
+        adtype = AutoZygote(),
         kwargs...
     )
     tspan = prob.tspan
@@ -113,26 +115,36 @@ function solve(
 
     y = reduce(hcat, phi.(eachcol(x_sde)))
 
-    y = use_gpu ? y |> gpu : y
-    xi = use_gpu ? xi |> gpu : xi
+    cdev = cpu_device()
+    dev = use_gpu ? gpu_device() : cdev
+    Tel = eltype(xi)
+    ps, st = setup(rng, chain)
+    ps = _convert_eltype(Tel, ps)
+    st = _convert_eltype(Tel, st)
+    θ0 = ComponentVector(ps) |> dev
+    st_ref = Ref(st |> dev)
 
-    #MSE Loss Function
-    loss(m, x, y) = Flux.mse(m(x), y)
+    y = dev(y)
+    xi = dev(xi)
 
     losses = AbstractFloat[]
 
-    opt_state = Flux.setup(opt, chain)
-    for epoch in 1:maxiters
-        gs = Flux.gradient(chain) do model
-            loss(model, xi, y)
+    optf = OptimizationFunction(adtype) do θ, _
+        ŷ, st_new = apply(chain, xi, θ, st_ref[])
+        Zygote.ignore() do
+            st_ref[] = st_new
         end
-        Flux.update!(opt_state, chain, gs[1])
-        l = loss(chain, xi, y)
-        @info "Current Epoch: $epoch Current Loss: $l"
-        push!(losses, l)
+        return _mse(ŷ, y)
     end
-    # Flux.train!(loss, chain, data, opt; cb = callback)
-    chainout = chain(xi)
-    xi, chainout
-    return PIDESolution(xi, ts, losses, chainout, chain, nothing)
+    optprob = OptimizationProblem(optf, θ0)
+    cb = function (state, l)
+        push!(losses, l)
+        verbose && @info "Current Epoch: $(state.iter) Current Loss: $l"
+        return l < abstol
+    end
+    res = solve(optprob, opt; maxiters = maxiters, callback = cb, save_best = false)
+
+    trained = StatefulLuxLayer{true}(chain, res.u, testmode(st_ref[]))
+    chainout = trained(xi)
+    return PIDESolution(xi, ts, losses, chainout, trained, nothing)
 end

@@ -2,8 +2,11 @@
 using Test
 using CUDA
 using Random
-using Flux
+using MLDataDevices
 using HighDimPDE
+
+const cpu = MLDataDevices.cpu_device()
+const gpu = MLDataDevices.gpu_device()
 
 @testset "CPU reflect methods" begin
     # testing reflection on batchsize 0

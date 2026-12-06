@@ -3,7 +3,7 @@
 ## Solving high dimensional Rainbow European Options for a range of initial stock prices:
 
 ```@example nnkolmogorov
-using HighDimPDE, StochasticDiffEq, Flux, LinearAlgebra
+using HighDimPDE, StochasticDiffEq, Lux, OptimizationOptimisers, LinearAlgebra
 using SciMLBase: solve
 
 d = 10 # dims
@@ -28,8 +28,8 @@ g(x) = max(maximum(x) - K, 0)
 sdealg = SRIW1()
 # provide `x0` as nothing to the problem since we are provinding a range for `x0`.
 prob = ParabolicPDEProblem(μ_func, σ_func, nothing, tspan, g = g, xspan = xspan)
-opt = Flux.Adam(0.01)
-m = Chain(Dense(d, 16, elu), Dense(16, 32, elu), Dense(32, 16, elu), Dense(16, 1))
+opt = OptimizationOptimisers.Adam(0.01)
+m = Chain(Dense(d => 16, elu), Dense(16 => 32, elu), Dense(32 => 16, elu), Dense(16 => 1))
 alg = NNKolmogorov(m, opt)
 sol = solve(prob, alg, sdealg, verbose = true, dt = 0.01,
     dx = 0.0001, trajectories = 1000, abstol = 1e-6, maxiters = 300)

@@ -1,4 +1,4 @@
-using Test, Flux
+using Test, Lux, OptimizationOptimisers, Statistics
 using StochasticDiffEq
 using LinearAlgebra
 using HighDimPDE
@@ -7,7 +7,7 @@ using Random
 Random.seed!(100)
 
 d = 1
-m = Chain(Dense(3, 16, tanh), Dense(16, 16, tanh), Dense(16, 5, tanh), Dense(5, 1))
+m = Chain(Dense(3 => 16, tanh), Dense(16 => 16, tanh), Dense(16 => 5, tanh), Dense(5 => 1))
 ensemblealg = EnsembleThreads()
 γ_mu_prototype = nothing
 γ_sigma_prototype = zeros(d, d, 1)
@@ -30,7 +30,7 @@ dps = (p_sigma = 0.01, p_mu = nothing, p_phi = nothing)
 
 dt = 0.01
 dx = 0.01
-opt = Flux.Optimisers.Adam(1.0e-2)
+opt = OptimizationOptimisers.Adam(1.0e-2)
 
 prob = ParabolicPDEProblem(
     mu,
@@ -72,4 +72,4 @@ y_test = map(
     1:1000
 )
 
-@test Flux.mse(reduce(hcat, preds), reduce(hcat, y_test)) < 0.1
+@test mean(abs2, reduce(hcat, preds) .- reduce(hcat, y_test)) < 0.1

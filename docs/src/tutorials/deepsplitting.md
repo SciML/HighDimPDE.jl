@@ -11,7 +11,7 @@ where $\Omega = [-1/2, 1/2]^d$, and let's assume Neumann Boundary condition on $
 Let's solve Eq. (1) with the [`DeepSplitting`](@ref deepsplitting) solver.
 
 ```@example deepsplitting
-using HighDimPDE, Flux
+using HighDimPDE, Lux, OptimizationOptimisers
 using SciMLBase: solve
 
 ## Definition of the problem
@@ -36,11 +36,11 @@ prob = PIDEProblem(μ, σ, x0, tspan, g, f; x0_sample = x0_sample)
 
 hls = d + 50 #hidden layer size
 
-nn = Flux.Chain(Dense(d, hls, tanh),
-    Dense(hls, hls, tanh),
-    Dense(hls, 1)) # neural network used by the scheme
+nn = Lux.Chain(Dense(d => hls, tanh),
+    Dense(hls => hls, tanh),
+    Dense(hls => 1)) # neural network used by the scheme
 
-opt = Flux.Adam(1e-2)
+opt = OptimizationOptimisers.Adam(1e-2)
 
 ## Definition of the algorithm
 alg = DeepSplitting(nn,
@@ -74,7 +74,7 @@ sol = solve(prob,
 # Solving local Allen Cahn Equation with Neumann BC
 
 ```@example deepsplitting2
-using HighDimPDE, Flux, StochasticDiffEq
+using HighDimPDE, Lux, OptimizationOptimisers, StochasticDiffEq
 using SciMLBase: solve
 batch_size = 1000
 train_steps = 1000
@@ -90,11 +90,11 @@ d = 10
 
 hls = d + 50 #hidden layer size
 
-nn = Flux.Chain(Dense(d, hls, relu),
-    Dense(hls, hls, relu),
-    Dense(hls, 1)) # Neural network used by the scheme
+nn = Lux.Chain(Dense(d => hls, relu),
+    Dense(hls => hls, relu),
+    Dense(hls => 1)) # Neural network used by the scheme
 
-opt = Flux.Adam(1e-2) #optimiser
+opt = OptimizationOptimisers.Adam(1e-2) #optimiser
 alg = DeepSplitting(nn, opt = opt)
 
 X0 = fill(0.0f0, d)  # initial point

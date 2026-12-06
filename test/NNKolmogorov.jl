@@ -1,4 +1,4 @@
-using Test, Flux, StochasticDiffEq
+using Test, Lux, OptimizationOptimisers, StochasticDiffEq, Statistics
 using HighDimPDE
 using SciMLBase: solve
 using Distributions
@@ -17,8 +17,8 @@ d = 1
 sdealg = EM()
 g(x) = map(Base.Fix1(pdf, u0), x)
 prob = ParabolicPDEProblem(μ, σ, nothing, tspan; g, xspan)
-opt = Flux.Optimisers.Adam(0.01)
-m = Chain(Dense(1, 5, elu), Dense(5, 5, elu), Dense(5, 5, elu), Dense(5, 1))
+opt = OptimizationOptimisers.Adam(0.01)
+m = Chain(Dense(1 => 5, elu), Dense(5 => 5, elu), Dense(5 => 5, elu), Dense(5 => 1))
 ensemblealg = EnsembleThreads()
 sol = solve(
     prob, NNKolmogorov(m, opt), sdealg; ensemblealg = ensemblealg, verbose = true,
@@ -30,7 +30,7 @@ sol = solve(
 analytical(xi) = map(Base.Fix1(pdf, Normal(3, sqrt(1.0 + 5.0))), xi) ##Validation
 xs = -5:0.00001:5
 x_1 = rand(xs, 1, 1000)
-err_l2 = Flux.mse(analytical(x_1), sol.ufuns(x_1))
+err_l2 = mean(abs2, analytical(x_1) .- sol.ufuns(x_1))
 @test err_l2 < 0.01
 
 xspan = (-6.0, 6.0)
@@ -44,8 +44,8 @@ end
 
 sdealg = EM()
 prob = ParabolicPDEProblem(μ, σ, nothing, tspan; g, xspan)
-opt = Flux.Optimisers.Adam(0.01)
-m = Chain(Dense(1, 16, elu), Dense(16, 32, elu), Dense(32, 16, elu), Dense(16, 1))
+opt = OptimizationOptimisers.Adam(0.01)
+m = Chain(Dense(1 => 16, elu), Dense(16 => 32, elu), Dense(32 => 16, elu), Dense(16 => 1))
 sol = solve(
     prob, NNKolmogorov(m, opt), sdealg, verbose = true, dt = 0.01,
     dx = 0.0001, trajectories = 1000, abstol = 1.0e-6, maxiters = 300
@@ -63,7 +63,7 @@ function analytical(xi)
 end
 xs = -5.0:0.01:5.0
 x_val = rand(xs, d, 50)
-errorl2 = Flux.mse(analytical(x_val), sol.ufuns(x_val))
+errorl2 = mean(abs2, analytical(x_val) .- sol.ufuns(x_val))
 println("error_l2 = ", errorl2, "\n")
 @test errorl2 < 0.4
 
@@ -96,8 +96,8 @@ prob = ParabolicPDEProblem(
     noise_rate_prototype = zeros(2, 4)
 )
 d = 2
-opt = Flux.Optimisers.Adam(0.01)
-m = Chain(Dense(d, 32, elu), Dense(32, 64, elu), Dense(64, 1))
+opt = OptimizationOptimisers.Adam(0.01)
+m = Chain(Dense(d => 32, elu), Dense(32 => 64, elu), Dense(64 => 1))
 sol = solve(
     prob, NNKolmogorov(m, opt), sdealg, verbose = true, dt = 0.001,
     abstol = 1.0e-6, dx = 0.001, trajectories = 1000, maxiters = 200
