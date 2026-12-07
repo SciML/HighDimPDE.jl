@@ -315,3 +315,23 @@ end
         @test e_l2 < 0.1
     end
 end
+
+# Each level's sum is divided by M^(L-l), so exactly that many samples must be drawn
+@testset "MLP - multithreaded sample count" begin
+    for num in [1, 3, 4, 16, 27, 64, 256], nthreads in [1, 2, 3, 4, 7, 8, 64]
+        @test sum(
+            length(1:HighDimPDE._get_loop_num(num, id, nthreads)) for id in 1:nthreads
+        ) == num
+    end
+
+    function ncalls_f(multithreading)
+        calls = Threads.Atomic{Int}(0)
+        f(y, v_y, ∇v_y, p, t) = (Threads.atomic_add!(calls, 1); zero(v_y))
+        μ(x, p, t) = 0.0
+        σ(x, p, t) = 0.1
+        prob = ParabolicPDEProblem(μ, σ, zeros(2), (0.0, 0.5); g = sum, f)
+        solve(prob, MLP(M = 3, L = 4, K = 2); multithreading)
+        return calls[]
+    end
+    @test ncalls_f(true) == ncalls_f(false)
+end
