@@ -23,9 +23,12 @@ function solve(
         limits = false,
         trajectories_upper = 1000,
         trajectories_lower = 1000,
-        maxiters_limits = 10
+        maxiters_limits = 10,
+        rng = default_rng(),
+        adtype = AutoZygote()
     )
     X0 = prob.x
+    T = eltype(X0)
     ts = prob.tspan[1]:dt:prob.tspan[2]
     d = length(X0)
     g, f, μ, σ, p = prob.g, prob.f, prob.μ, prob.σ, prob.p
@@ -34,16 +37,24 @@ function solve(
     opt = alg.opt
     u0 = alg.u0
     σᵀ∇u = alg.σᵀ∇u
-    model = (u0, σᵀ∇u)
+    ps_u0, st_u0 = setup(rng, u0)
+    ps_u0 = _convert_eltype(T, ps_u0)
+    st_u0 = _convert_eltype(T, st_u0)
+    N_σ = length(σᵀ∇u)
+    σ_setups = [setup(rng, σᵀ∇u[i]) for i in 1:N_σ]
+    ps_σ = ntuple(i -> _convert_eltype(T, σ_setups[i][1]), N_σ)
+    st_σ = [_convert_eltype(T, σ_setups[i][2]) for i in 1:N_σ]
+    σ_keys = ntuple(i -> Symbol(:t, i), N_σ)
+    θ0 = ComponentVector(u0 = ps_u0, σᵀ∇u = NamedTuple{σ_keys}(ps_σ))
 
-    function sol(model)
-        u0, σᵀ∇u = model
+    function sol_fn(θ)
+        ps_σ_nt = θ.σᵀ∇u
         return map(1:trajectories) do j
-            u = u0(X0)[1]
+            u = first(apply(u0, X0, θ.u0, st_u0))[1]
             X = X0
             for i in 1:(length(ts) - 1)
                 t = ts[i]
-                _σᵀ∇u = σᵀ∇u[i](X)
+                _σᵀ∇u = first(apply(σᵀ∇u[i], X, getproperty(ps_σ_nt, σ_keys[i]), st_σ[i]))
                 dW = sqrt(dt) * randn(d)
                 u = u - f(X, u, _σᵀ∇u, p, t) * dt + _σᵀ∇u' * dW
                 X = X .+ μ(X, p, t) * dt .+ σ(X, p, t) * dW
@@ -52,31 +63,30 @@ function solve(
         end
     end
 
-    function loss(model)
-        return mean(sum(abs2, g(X) - u) for (X, u) in sol(model))
+    function loss(θ)
+        return mean(sum(abs2, g(X) - u) for (X, u) in sol_fn(θ))
     end
 
-    iters = eltype(X0)[]
-    losses = eltype(X0)[]
+    iters = T[]
+    losses = T[]
 
-    opt_state = Flux.setup(opt, model)
-    for _ in 1:maxiters
-        gs = Flux.gradient(model) do model_
-            loss(model_)
-        end
-        Flux.update!(opt_state, model, gs[1])
-        save_everystep && push!(iters, u0(X0)[1])
-        l = loss(model)
+    optf = OptimizationFunction((θ, _) -> loss(θ), adtype)
+    optprob = OptimizationProblem(optf, θ0)
+    cb = function (state, l)
+        save_everystep && push!(iters, first(apply(u0, X0, state.u.u0, st_u0))[1])
         push!(losses, l)
         verbose && println("Current loss is: $l")
-        l < abstol && break
+        return l < abstol
     end
+    res = solve(optprob, opt; maxiters = maxiters, callback = cb, save_best = false)
+    θ_trained = res.u
+    u0_trained = StatefulLuxLayer{true}(u0, θ_trained.u0, testmode(st_u0))
 
     if limits == false
         if save_everystep
-            sol = PIDESolution(X0, ts, losses, iters, u0)
+            sol = PIDESolution(X0, ts, losses, iters, u0_trained)
         else
-            sol = PIDESolution(X0, ts, losses, u0(X0)[1], u0)
+            sol = PIDESolution(X0, ts, losses, u0_trained(X0)[1], u0_trained)
         end
         return sol
     else
@@ -94,15 +104,15 @@ function solve(
             trajectories = trajectories_upper,
             prob.kwargs...
         )
-        function sol_high(model)
-            u0, σᵀ∇u = model
+        function sol_high(θ)
+            ps_σ_nt = θ.σᵀ∇u
             return map(sim.u) do u
                 xsde = u.u
                 U = g(xsde[end])
-                u = u0(X0)[1]
+                _u0 = first(apply(u0, X0, θ.u0, st_u0))[1]
                 for i in length(ts):-1:3
                     t = ts[i]
-                    _σᵀ∇u = σᵀ∇u[i - 1](xsde[i - 1])
+                    _σᵀ∇u = first(apply(σᵀ∇u[i - 1], xsde[i - 1], getproperty(ps_σ_nt, σ_keys[i - 1]), st_σ[i - 1]))
                     dW = sqrt(dt) * randn(d)
                     U = U .+ f(xsde[i - 1], U, _σᵀ∇u, p, t) * dt .- _σᵀ∇u' * dW
                 end
@@ -110,25 +120,26 @@ function solve(
             end
         end
 
-        loss_(model) = sum(sol_high(model)) / trajectories_upper
+        loss_(θ, _) = sum(sol_high(θ)) / trajectories_upper
 
-        opt_state_limits = Flux.setup(Flux.Adam(0.01), model)
-        for _ in 1:maxiters_limits
-            gs = Flux.gradient(model) do model_
-                loss_(model_)
-            end
-            Flux.update!(opt_state_limits, model, gs[1])
-            l = loss_(model)
-            verbose && println("Current loss is: $l")
-            l < abstol && break
-        end
-        u_high = loss_(model)
+        optf_lim = OptimizationFunction(loss_, adtype)
+        optprob_lim = OptimizationProblem(optf_lim, θ_trained)
+        res_lim = solve(
+            optprob_lim, Adam(0.01);
+            maxiters = maxiters_limits,
+            callback = (state, l) -> begin
+                verbose && println("Current loss is: $l")
+                l < abstol
+            end,
+            save_best = false
+        )
+        u_high = res_lim.objective
 
         verbose && println("Lower limit")
         # Function to precalculate the f values over the domain
-        function give_f_matrix(X, urange, σᵀ∇u, p, t)
+        function give_f_matrix(X, urange, σᵀ∇u_val, p, t)
             return map(urange) do u
-                f(X, u, σᵀ∇u, p, t)
+                f(X, u, σᵀ∇u_val, p, t)
             end
         end
 
@@ -138,15 +149,18 @@ function solve(
             return maximum(le)
         end
 
+        st_u0_eval = testmode(st_u0)
+        st_σ_eval = testmode.(st_σ)
         function sol_low()
+            ps_σ_nt = θ_trained.σᵀ∇u
             return map(1:trajectories_lower) do j
-                u = u0(X0)[1]
+                u = first(apply(u0, X0, θ_trained.u0, st_u0_eval))[1]
                 X = X0
                 I = zero(eltype(u))
                 Q = zero(eltype(u))
                 for i in 1:(length(ts) - 1)
                     t = ts[i]
-                    _σᵀ∇u = σᵀ∇u[i](X)
+                    _σᵀ∇u = first(apply(σᵀ∇u[i], X, getproperty(ps_σ_nt, σ_keys[i]), st_σ_eval[i]))
                     dW = sqrt(dt) * randn(d)
                     u = u - f(X, u, _σᵀ∇u, p, t) * dt + _σᵀ∇u' * dW
                     X = X .+ μ(X, p, t) * dt .+ σ(X, p, t) * dW
@@ -168,9 +182,9 @@ function solve(
         end
         u_low = sum(exp(I) * g(X) - Q for (I, Q, X) in sol_low()) / (trajectories_lower)
         if save_everystep
-            sol = PIDESolution(X0, ts, losses, iters, u0(X0)[1], (u_low, u_high))
+            sol = PIDESolution(X0, ts, losses, iters, u0_trained(X0)[1], (u_low, u_high))
         else
-            sol = PIDESolution(X0, ts, losses, u0(X0)[1], u0, (u_low, u_high))
+            sol = PIDESolution(X0, ts, losses, u0_trained(X0)[1], u0_trained, (u_low, u_high))
         end
         return sol
     end

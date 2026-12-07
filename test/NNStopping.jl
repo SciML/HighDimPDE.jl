@@ -1,4 +1,4 @@
-using Test, Flux, StochasticDiffEq, LinearAlgebra
+using Test, Lux, OptimizationOptimisers, StochasticDiffEq, LinearAlgebra
 println("Optimal Stopping Time Test")
 using HighDimPDE
 using SciMLBase: solve
@@ -25,10 +25,10 @@ end
 
 prob = ParabolicPDEProblem(f, sigma, u0, tspan; payoff = g)
 models = [
-    Chain(Dense(d + 1, 32, tanh), BatchNorm(32, tanh), Dense(32, 1, sigmoid)) |> f64
+    Chain(Dense(d + 1 => 32, tanh), BatchNorm(32, tanh), Dense(32 => 1, sigmoid))
         for i in 1:N
 ]
-opt = Flux.Optimisers.Adam(0.01)
+opt = OptimizationOptimisers.Adam(0.01)
 alg = NNStopping(models, opt)
 sol = solve(
     prob,
@@ -66,10 +66,10 @@ function g2(x, t)
 end
 prob = ParabolicPDEProblem(f2, sigma2, u0_2, tspan2; payoff = g2)
 models = [
-    Chain(Dense(d2 + 1, 32, tanh), BatchNorm(32, tanh), Dense(32, 1, sigmoid))
+    Chain(Dense(d2 + 1 => 32, tanh), BatchNorm(32, tanh), Dense(32 => 1, sigmoid))
         for i in 1:N
 ]
-opt = Flux.Optimisers.Adam(0.01)
+opt = OptimizationOptimisers.Adam(0.01)
 alg = NNStopping(models, opt)
 sol = solve(
     prob,

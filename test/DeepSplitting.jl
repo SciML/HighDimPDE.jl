@@ -2,7 +2,7 @@ using HighDimPDE
 using SciMLBase: solve
 using Random
 using Test
-using Flux
+using Lux, OptimizationOptimisers
 using Statistics
 using CUDA
 using Random
@@ -44,13 +44,13 @@ end
 
         hls = d + 10 #hidden layer size
 
-        nn = Flux.Chain(
-            Dense(d, hls, relu),
-            Dense(hls, hls, relu),
-            Dense(hls, 1)
+        nn = Lux.Chain(
+            Dense(d => hls, relu),
+            Dense(hls => hls, relu),
+            Dense(hls => 1)
         ) # Neural network used by the scheme
 
-        opt = Flux.Optimise.Adam(0.01) #optimiser
+        opt = OptimizationOptimisers.Adam(0.01) #optimiser
         alg = DeepSplitting(nn, opt = opt)
 
         f(y, v_y, ∇v_y, p, t) = 0.0f0 .* v_y
@@ -92,14 +92,16 @@ end
 
         hls = d + 10 #hidden layer size
 
-        nn = Flux.Chain(
-            Dense(d, hls, relu),
-            Dense(hls, hls, relu),
-            Dense(hls, 1)
+        nn = Lux.Chain(
+            Dense(d => hls, relu),
+            Dense(hls => hls, relu),
+            Dense(hls => 1)
         ) # Neural network used by the scheme
 
-        opt = Flux.Optimise.Adam(0.01) #optimiser
-        alg = DeepSplitting(nn, opt = opt)
+        opt = OptimizationOptimisers.Adam(0.01) #optimiser
+        # Refine the one-dimensional fit near the minimum of the quadratic.
+        λs = d == 1 ? (0.01, 0.001) : nothing
+        alg = DeepSplitting(nn; opt, λs)
 
         f(y, v_y, ∇v_y, p, t) = 0.0f0 .* v_y #TODO: this fix is not nice
 
@@ -110,7 +112,7 @@ end
             prob, alg, dt,
             verbose = false,
             use_cuda = use_cuda,
-            maxiters = 1800,
+            maxiters = d == 1 ? 1200 : 1800,
             batch_size = batch_size,
             cuda_device = cuda_device
         )
@@ -142,13 +144,13 @@ end
 
         hls = d + 10 #hidden layer size
 
-        nn = Flux.Chain(
-            Dense(d, hls, relu),
-            Dense(hls, hls, relu),
-            Dense(hls, 1)
+        nn = Lux.Chain(
+            Dense(d => hls, relu),
+            Dense(hls => hls, relu),
+            Dense(hls => 1)
         ) # Neural network used by the scheme
 
-        opt = Flux.Optimise.Adam(0.01) #optimiser
+        opt = OptimizationOptimisers.Adam(0.01) #optimiser
         alg = DeepSplitting(nn, opt = opt)
 
         f(y, v_y, ∇v_y, p, t) = 0.0f0 .* v_y #TODO: this fix is not nice
@@ -206,13 +208,13 @@ end
 
         hls = d + 50 #hidden layer size
 
-        nn = Flux.Chain(
-            Dense(d, hls, relu),
-            Dense(hls, hls, relu),
-            Dense(hls, 1)
+        nn = Lux.Chain(
+            Dense(d => hls, relu),
+            Dense(hls => hls, relu),
+            Dense(hls => 1)
         ) # Neural network used by the scheme
 
-        opt = Flux.Optimise.Adam(0.01) #optimiser
+        opt = OptimizationOptimisers.Adam(0.01) #optimiser
         alg = DeepSplitting(nn, opt = opt)
 
         f(y, v_y, ∇v_y, p, t) = r * v_y #TODO: this fix is not nice
@@ -254,13 +256,13 @@ end
     for d in [10]
         hls = d + 50 #hidden layer size
 
-        nn = Flux.Chain(
-            Dense(d, hls, tanh),
-            Dense(hls, hls, tanh),
-            Dense(hls, 1)
+        nn = Lux.Chain(
+            Dense(d => hls, tanh),
+            Dense(hls => hls, tanh),
+            Dense(hls => 1)
         ) # Neural network used by the scheme
 
-        opt = Flux.Optimise.Adam(1.0e-3) #optimiser
+        opt = OptimizationOptimisers.Adam(1.0e-3) #optimiser
         alg = DeepSplitting(nn, opt = opt)
 
         X0 = fill(0.0f0, d)  # initial point
@@ -305,13 +307,13 @@ end
 
         hls = d + 50 #hidden layer size
 
-        nn = Flux.Chain(
-            Dense(d, hls, relu),
-            Dense(hls, hls, relu),
-            Dense(hls, 1)
+        nn = Lux.Chain(
+            Dense(d => hls, relu),
+            Dense(hls => hls, relu),
+            Dense(hls => 1)
         ) # Neural network used by the scheme
 
-        opt = Flux.Optimise.Adam(1.0e-2) #optimiser
+        opt = OptimizationOptimisers.Adam(1.0e-2) #optimiser
         alg = DeepSplitting(nn, opt = opt)
 
         X0 = fill(0.0f0, d)  # initial point
@@ -357,13 +359,13 @@ if false
         for d in [30]
             hls = d + 50 #hidden layer size
 
-            nn = Flux.Chain(
-                Dense(d, hls, tanh),
-                Dense(hls, hls, tanh),
-                Dense(hls, 1)
+            nn = Lux.Chain(
+                Dense(d => hls, tanh),
+                Dense(hls => hls, tanh),
+                Dense(hls => 1)
             ) # Neural network used by the scheme
 
-            opt = Flux.Optimise.Adam(1.0e-3) #optimiser
+            opt = OptimizationOptimisers.Adam(1.0e-3) #optimiser
             alg = DeepSplitting(nn, opt = opt)
 
             X0 = repeat([1.0f0, 0.5f0], div(d, 2))  # initial point
@@ -421,13 +423,13 @@ if false
 
         hls = d + 50 #hidden layer size
 
-        nn = Flux.Chain(
-            Dense(d, hls, tanh),
-            Dense(hls, hls, tanh),
-            Dense(hls, 1)
+        nn = Lux.Chain(
+            Dense(d => hls, tanh),
+            Dense(hls => hls, tanh),
+            Dense(hls => 1)
         ) # Neural network used by the scheme
 
-        opt = Flux.Optimise.Adam(1.0e-3) #optimiser
+        opt = OptimizationOptimisers.Adam(1.0e-3) #optimiser
         alg = DeepSplitting(nn, opt = opt)
 
         X0 = fill(0.0f0, d)  # initial point
@@ -474,13 +476,13 @@ end
 
     hls = d + 50 #hidden layer size
 
-    nn = Flux.Chain(
-        Dense(d, hls, tanh),
-        Dense(hls, hls, tanh),
-        Dense(hls, 1)
+    nn = Lux.Chain(
+        Dense(d => hls, tanh),
+        Dense(hls => hls, tanh),
+        Dense(hls => 1)
     ) # Neural network used by the scheme
 
-    opt = Flux.Optimise.Adam()
+    opt = OptimizationOptimisers.Adam()
     alg = DeepSplitting(nn, opt = opt, λs = [1.0e-2, 1.0e-3])
 
     X0 = fill(100.0f0, d)  # initial point
@@ -565,16 +567,16 @@ end
 
         hls = d + 50 #hidden layer size
 
-        nn_batch = Flux.Chain(
+        nn_batch = Lux.Chain(
             # BatchNorm(d, affine = true, dim = 1),
-            Dense(d, hls, tanh),
+            Dense(d => hls, tanh),
             # BatchNorm(hls, affine = true, dim = 1),
-            Dense(hls, hls, tanh),
+            Dense(hls => hls, tanh),
             # BatchNorm(hls, affine = true, dim = 1),
-            Dense(hls, 1, x -> x^2)
+            Dense(hls => 1, x -> x^2)
         ) # positive function
 
-        opt = Flux.Optimise.Adam(1.0e-2) #optimiser
+        opt = OptimizationOptimisers.Adam(1.0e-2) #optimiser
         alg = DeepSplitting(nn_batch, K = K, opt = opt, mc_sample = x0_sample)
 
         function g(x)
@@ -630,13 +632,13 @@ end
             ∂ = fill(5.0f-1, d)
             hls = d + 50 #hidden layer size
 
-            nn = Flux.Chain(
-                Dense(d, hls, tanh),
-                Dense(hls, hls, tanh),
-                Dense(hls, 1)
+            nn = Lux.Chain(
+                Dense(d => hls, tanh),
+                Dense(hls => hls, tanh),
+                Dense(hls => 1)
             ) # Neural network used by the scheme
 
-            opt = Flux.Optimise.Adam(1.0e-2) #optimiser
+            opt = OptimizationOptimisers.Adam(1.0e-2) #optimiser
             alg = DeepSplitting(nn, K = K, opt = opt, mc_sample = UniformSampling(-∂, ∂))
 
             x0 = fill(0.0f0, d)  # initial point

@@ -1,5 +1,8 @@
 using HighDimPDE, BenchmarkTools
-using Flux, SciMLBase, Random, LinearAlgebra
+using Lux: Lux, Dense, relu
+using OptimizationOptimisers: Adam
+using SciMLBase: solve
+using Random, LinearAlgebra
 using StableRNGs
 
 const SUITE = BenchmarkGroup()
@@ -38,8 +41,8 @@ SUITE["construction"]["pde_problem"] = @benchmarkable ParabolicPDEProblem(
     $μ, $σ, $x0, $tspan; g = $g, f = $f
 )
 SUITE["construction"]["deep_splitting"] = @benchmarkable DeepSplitting(
-    Flux.Chain(Dense($d, $hls, relu), Dense($hls, $hls, relu), Dense($hls, 1));
-    opt = Flux.Optimise.Adam(0.01)
+    Lux.Chain(Dense($d => $hls, relu), Dense($hls => $hls, relu), Dense($hls => 1));
+    opt = Adam(0.01)
 )
 
 # =============================================================================
@@ -50,11 +53,11 @@ SUITE["construction"]["deep_splitting"] = @benchmarkable DeepSplitting(
 SUITE["solve"] = BenchmarkGroup()
 
 function make_nn()
-    return Flux.Chain(Dense(d, hls, relu), Dense(hls, hls, relu), Dense(hls, 1))
+    return Lux.Chain(Dense(d => hls, relu), Dense(hls => hls, relu), Dense(hls => 1))
 end
 
 SUITE["solve"]["deep_splitting"] = @benchmarkable solve(
-    $prob, DeepSplitting(make_nn(); opt = Flux.Optimise.Adam(0.01)), 0.5f0;
+    $prob, DeepSplitting(make_nn(); opt = Adam(0.01)), 0.5f0;
     verbose = false, maxiters = 20, batch_size = 200
 ) seconds = 300
 
@@ -66,12 +69,12 @@ g_bsde(X) = sum(X .^ 2)
 # DeepBSDE's solve path does a Zygote pullback over a serial SDE ensemble —
 # too heavy for a regression suite, so it is benchmarked at construction only.
 SUITE["construction"]["deep_bsde"] = @benchmarkable DeepBSDE(
-    Flux.Chain(Dense($d, $hls, relu), Dense($hls, $hls, relu), Dense($hls, 1)),
-    Flux.Chain(
-        Dense($d + 1, $hls, relu), Dense($hls, $hls, relu),
-        Dense($hls, $hls, relu), Dense($hls, $d)
+    Lux.Chain(Dense($d => $hls, relu), Dense($hls => $hls, relu), Dense($hls => 1)),
+    Lux.Chain(
+        Dense($d + 1 => $hls, relu), Dense($hls => $hls, relu),
+        Dense($hls => $hls, relu), Dense($hls => $d)
     );
-    opt = Flux.Optimise.Adam(0.05)
+    opt = Adam(0.05)
 )
 SUITE["construction"]["pde_problem_bsde"] = @benchmarkable ParabolicPDEProblem(
     $μ_bsde, $σ_f, $(Float32[1.0, 1.0, 1.0, 1.0, 1.0]), $tspan;
