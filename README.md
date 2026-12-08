@@ -1,141 +1,53 @@
+[![Join the chat at https://julialang.zulipchat.com #sciml-bridged](https://img.shields.io/static/v1?label=Zulip&message=chat&color=9558b2&labelColor=389826)](https://julialang.zulipchat.com/#narrow/stream/279055-sciml-bridged)
+[![Global Docs](https://img.shields.io/badge/docs-SciML-blue.svg)](https://docs.sciml.ai/HighDimPDE/stable/)
+
+[![codecov](https://codecov.io/gh/SciML/HighDimPDE.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/SciML/HighDimPDE.jl)
+[![Build Status](https://github.com/SciML/HighDimPDE.jl/workflows/CI/badge.svg)](https://github.com/SciML/HighDimPDE.jl/actions?query=workflow%3ACI)
+
+[![ColPrac: Contributor's Guide on Collaborative Practices for Community Packages](https://img.shields.io/badge/ColPrac-Contributor%27s%20Guide-blueviolet)](https://github.com/SciML/ColPrac)
+[![SciML Code Style](https://img.shields.io/static/v1?label=code%20style&message=SciML&color=9558b2&labelColor=389826)](https://github.com/SciML/SciMLStyle)
+
 # HighDimPDE.jl
 
-This package provides the Deep Splitting and the MLP algorithms to solve for high dimensional, non-local, nonlinear PDEs (papers in prep.). 
-It builds upon DiffEqBase.jl and SciMLBase.jl for the interface, and uses Flux.jl for the solving part (Deep Splitting Algorithm).
-It aims at solving PDEs for which the solution u satisfies
+**HighDimPDE.jl** is a Julia package to **solve Highly Dimensional non-local, non-linear PDEs** of the form
 
-<div style="overflow-x: scroll;" align=center>                          
-<img src="docs/equation.png"/>
-</div>
+$$
+\begin{aligned}
+(\partial_t u)(t,x) &= \int_{\Omega} f\big(t,x,{\bf x}, u(t,x),u(t,{\bf x}), ( \nabla_x u )(t,x ),( \nabla_x u )(t,{\bf x} ) \big) d{\bf x} \\
+& \quad + \big\langle \mu(t,x), ( \nabla_x u )( t,x ) \big\rangle + \tfrac{1}{2} \text{Trace} \big(\sigma(t,x) [ \sigma(t,x) ]^* ( \text{Hess}_x u)(t, x ) \big).
+\end{aligned}
+$$
 
-The scheme is particularly performant when the domain D is highly dimensional, as it overcomes the so called *curse of dimensionality*.
+where $u \colon [0,T] \times \Omega \to \mathbb{R}, \Omega \subseteq \mathbb{R}^{d}$ is subject to initial and boundary conditions, and where $d$ is large.
+
+## Tutorials and Documentation
+
+For information on using the package,
+[see the stable documentation](https://docs.sciml.ai/HighDimPDE/stable/). Use the
+[in-development documentation](https://docs.sciml.ai/HighDimPDE/dev/) for the version of
+the documentation, which contains the unreleased features.
 
 ## Installation
-Open Julia REPL and type the following
+
+Open Julia and type the following
 
 ```julia
 using Pkg;
-Pkg.add("https://github.com/vboussange/HighDimPDE.jl.git")
+Pkg.add("HighDimPDE.jl")
 ```
 
-This will download latest version from git repo and download all dependencies.
+This will download the latest version from the git repo and download all dependencies.
 
 ## Getting started
-### MLP algorithm
-#### Local PDE
-Let's solve the [Fisher KPP](https://en.wikipedia.org/wiki/Fisher%27s_equation) PDE in dimension 10 with the MLP algorithm.
-```julia
-using HighDimPDE
 
-d = 10 # dimension of the problem
-tspan = (0.0,0.5) # time horizon
-x0 = fill(0.,d)  # initial point
-g(X) = exp(- sum(X.^2) ) # initial condition
-μ(X,p,t) = 0.0 # advection coefficients
-σ(X,p,t) = 0.1 # diffusion coefficients
+See documentation and `test` folders.
 
-f(y, z, v_y, v_z, ∇v_y, ∇v_z, t) = max(0.0, v_y) * (1 -  max(0.0, v_y)) # nonlocal nonlinear part of the
+## Reference
 
-prob = PIDEProblem(g, f, μ, σ, x0, tspan) # defining the problem
+  - Boussange, V., Becker, S., Jentzen, A., Kuckuck, B., Pellissier, L., Deep learning approximations for non-local nonlinear PDEs with Neumann boundary conditions. [arXiv](https://arxiv.org/abs/2205.03672) (2022)
 
-alg = MLP() # defining the algorithm. We use the Multi Level Picard algorithm
-
-# solving with multiple threads 
-sol = solve(prob, alg, multithreading=true)
-```
-To plot the time series
-```julia
-using Plots
-plot(sol.t, sol.u)
-```
-#### Non local PDE with Neumann boundary conditions
-Let's include in the previous equation non local competition and let's assume Neumann Boundary conditions, so that the domain consists in the hyper cube [-1/2, 1/2]^d.
-```julia
-using HighDimPDE
-
-d = 10 # dimension of the problem
-tspan = (0.0,0.5) # time horizon
-x0 = fill(0.,d)  # initial point
-g(X) = exp(- sum(X.^2) ) # initial condition
-μ(X,p,t) = 0.0 # advection coefficients
-σ(X,p,t) = 0.1 # diffusion coefficients
-
-u_domain = [-1/2, 1/2]
-
-f(y, z, v_y, v_z, ∇v_y, ∇v_z, t) = max(0.0, v_y) * (1 -  max(0.0, v_z)) 
-
-prob = PIDEProblem(g, f, μ, 
-                    σ, x0, tspan, 
-                    u_domain = u_domain) # defining u_domain is sufficient to implement Neumann boundary conditions
-
-alg = MLP(mc_sample = UniformSampling(u_domain[1], u_domain[2]) ) 
-
-sol = solve(prob, alg, multithreading=true)
-```
-
-### Deep splitting algorithm
-Let's solve the previous equation with the DeepSplitting algorithm.
-```julia
-using HighDimPDE
-
-d = 10 # dimension of the problem
-tspan = (0.0,0.5) # time horizon
-x0 = fill(0.,d)  # initial point
-g(X) = exp.(- sum(X.^2,dims=1) ) # initial condition
-μ(X,p,t) = 0.0 # advection coefficients
-σ(X,p,t) = 0.1 # diffusion coefficients
-
-u_domain = [-1/2, 1/2]
-
-f(y, z, v_y, v_z, ∇v_y, ∇v_z, t) = max.(0f0, v_y) .* (1f0 .-  max.(0f0, v_z)) 
-
-prob = PIDEProblem(g, f, μ, 
-                    σ, x0, tspan, 
-                    u_domain = u_domain)
-
-
-using Flux # needed to define the neural network
-
-hls = d + 50 #hidden layer size
-
-nn = Flux.Chain(Dense(d,hls,tanh),
-        Dense(hls,hls,tanh),
-        Dense(hls,1)) # neural network used by the scheme
-
-opt = Flux.Optimiser(ExpDecay(0.1,
-                0.1,
-                200,
-                1e-4),
-                ADAM() )#optimiser
-alg = DeepSplitting(nn,
-                    opt = opt,
-                    mc_sample = UniformSampling(u_domain[1], u_domain[2]))
-
-sol = solve(prob, 
-            alg, 
-            dt=0.1, 
-            verbose = true, 
-            abstol = 2e-3,
-            maxiters = 1000,
-            batch_size = 1000)
-```
-### Solving on the GPU
-`HighDimPDE.jl` allows to run the `DeepSplitting` algorithm on the GPU for (much) improved performance. To do so, just set `use_cude = true`.
-
-```julia
-sol = solve(prob, 
-            alg, 
-            dt=0.1, 
-            verbose = true, 
-            abstol = 2e-3,
-            maxiters = 1000,
-            batch_size = 1000,
-            use_cuda=true)
-```
-
-That's all!
-
-
-
-# Acknowledgements
-Sebastian Becker, who wrote the original scripts in Python, TensorFlow and C++, and Arnulf Jentzen for the theoretical developments.
+<!-- - Becker, S., Braunwarth, R., Hutzenthaler, M., Jentzen, A., von Wurstemberger, P., Numerical simulations for full history recursive multilevel Picard approximations for systems of high-dimensional partial differential equations. [arXiv](https://arxiv.org/abs/2005.10206) (2020)
+- Beck, C., Becker, S., Cheridito, P., Jentzen, A., Neufeld, A., Deep splitting method for parabolic PDEs. [arXiv](https://arxiv.org/abs/1907.03452) (2019)
+- Han, J., Jentzen, A., E, W., Solving high-dimensional partial differential equations using deep learning. [arXiv](https://arxiv.org/abs/1707.02568) (2018) -->
+<!-- ## Acknowledgements
+`HighDimPDE.jl` is inspired from Sebastian Becker's scripts in Python, TensorFlow, and C++. Pr. Arnulf Jentzen largely contributed to the theoretical developments of the solver algorithms implemented. -->

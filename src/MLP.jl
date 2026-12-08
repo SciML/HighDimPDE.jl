@@ -1,196 +1,421 @@
 """
-Multi level Picard algorithm for solving non local non linear PDES.
-    
-    Arguments:
-    * `L`: number of Picard iterations (Level),
-    * `M`: number of Monte Carlo integrations (at each level `l`, `M^(l)` 
-    integrations),
-    * `K`: number of Monte Carlo integrations for the non local term    
-    * `mc_sample::MCSampling` : sampling method for Monte Carlo integrations of the non local term.
-    Can be `UniformSampling(a,b)`, `NormalSampling(σ_sampling)`, or `NoSampling` (by default).
-    """
-struct MLP <: HighDimPDEAlgorithm
-    M::Int # nb of MC integrations
-    L::Int # nb of levels
-    K::Int # nb MC integration non local term
-    mc_sample::MCSampling
+$(SIGNATURES)
+
+Multi level Picard algorithm.
+
+# Fields
+- `M`: number of Monte Carlo integrations at each Picard level.
+- `L`: number of Picard levels.
+- `K`: number of samples used for the nonlocal term at each integration.
+- `mc_sample!`: Monte Carlo sampling strategy for the nonlocal term.
+
+# Arguments
+* `L`: number of Picard iterations (Level),
+* `M`: number of Monte Carlo integrations (at each level `l`, `M^(L-l)`integrations),
+* `K`: number of Monte Carlo integrations for the non-local term
+* `mc_sample::MCSampling` : sampling method for Monte Carlo integrations of the non local term.
+Can be `UniformSampling(a,b)`, `NormalSampling(σ_sampling)`, or `NoSampling` (by default).
+
+# Examples
+```julia
+alg = MLP(M = 2, L = 2, K = 1)
+```
+"""
+struct MLP{T, MCS} <: HighDimPDEAlgorithm where {T <: Int, MCS <: MCSampling}
+    M::T # nb of MC integrations
+    L::T # nb of levels
+    K::T # nb MC integration non local term
+    mc_sample!::MCS
 end
-MLP(;M=4,L=4,K=10,mc_sample=NoSampling()) = MLP(M,L,K,mc_sample)
-    
-    
-function DiffEqBase.__solve(
-        prob::PIDEProblem,
+
+#Note: mc_sample mutates its first argument but for the user interface we hide this technicality
+MLP(; M = 4, L = 4, K = 10, mc_sample = NoSampling()) = MLP(M, L, K, mc_sample)
+
+"""
+$(TYPEDSIGNATURES)
+
+Returns a `PIDESolution` object.
+
+# Arguments
+* `multithreading` : if `true`, distributes the job over all the threads available.
+* `verbose`: print information over the iterations.
+"""
+function solve(
+        prob::Union{PIDEProblem, ParabolicPDEProblem},
         alg::MLP;
-        multithreading=true,
-        verbose=false,
-        )
+        multithreading = true,
+        verbose = false
+    )
 
     # unbin stuff
-    u_domain = prob.u_domain
-    x = prob.X0
+    x = prob.x
+    neumann_bc = prob.neumann_bc
     K = alg.K
     M = alg.M
     L = alg.L
-    mc_sample = alg.mc_sample
-    g, f, μ, σ, p = prob.g, prob.f, prob.μ, prob.σ, prob.p
-
-    function sde_loop(y0, s, t)
-        dt = t - s
-        # @show y1
-        y1 = y0 .- ( μ(y0, p, t) .* dt .+ σ(y0, p, t) .* sqrt(dt) .* randn(size(y0)))
-        if !isnothing(u_domain)
-            y1 = _reflect(y0, y1, u_domain[1], u_domain[2])
-        end
-        return y1
-    end
-    
-    if multithreading
-        return _ml_picard_mlt(M, L, K, x, prob.tspan[1], prob.tspan[2], sde_loop, mc_sample, g, f, verbose)
+    mc_sample! = alg.mc_sample!
+    g = prob.g
+    f = if isa(prob, ParabolicPDEProblem)
+        (y, z, v_y, v_z, ∇v_y, ∇v_z, p, t) -> prob.f(y, v_y, ∇v_y, p, t)
     else
-        return _ml_picard(M, L, K, x, prob.tspan[1], prob.tspan[2], sde_loop, mc_sample, g, f, verbose)
-    end 
-    # sol = DiffEqBase.build_solution(prob,alg,ts,usol)
-    # save_everystep ? iters : u0(X0)[1]
+        prob.f
+    end
 
+    # errors
+    prob.x0_sample isa NoSampling ? nothing :
+        error("`MLP` algorithm can only be used with `x0_sample=NoSampling()`.")
+
+    if multithreading
+        usol = _ml_picard_mlt(
+            M,
+            L,
+            K,
+            x,
+            prob.tspan[1],
+            prob.tspan[2],
+            mc_sample!,
+            g,
+            f,
+            verbose,
+            prob,
+            neumann_bc
+        )
+    else
+        usol = _ml_picard(
+            M,
+            L,
+            K,
+            x,
+            prob.tspan[1],
+            prob.tspan[2],
+            mc_sample!,
+            g,
+            f,
+            verbose,
+            prob,
+            neumann_bc
+        )
+    end
+    return PIDESolution(x, [prob.tspan...], nothing, [g(x), usol], nothing)
 end
 
 function _ml_picard(
-        M::Int, # monte carlo integration
-        L::Int, # level
-        K::Int, # non local term monte carlo
-        x, # initial point
-        s::Real, # time
-        t::Real, # time
-        sde_loop,
-        mc_sample, 
-        g, 
+        M, # monte carlo integration
+        L, # level
+        K, # non local term monte carlo
+        x::xType, # initial point
+        s, # time
+        t::tType, # time
+        mc_sample!,
+        g,
         f,
-        verbose::Bool
-        )
-    r = 0.
-    a = 0.
-    a2 = 0.
-    b = 0. 
-    for l in 0:(min(L, 2) - 1)
-        verbose && println("loop l")
-        b = 0.
-        num = M^(L - l) # ? why 0.5 in sebastian code?
-        for k in 1:num
-            verbose && println("loop k")
-            r = s + (t - s) * rand()
-            x2 = sde_loop(x, s, r)
-            b2 = _ml_picard(M, l, K, x2, r, t, sde_loop, mc_sample, g, f, verbose)
-            b3 = 0.
-                # non local integration
-            for h in 1:K
-                verbose && println("loop h")
-                x3 = mc_sample(x)
-                b3 += f(x2, x3, b2, _ml_picard(M, l, K, x3, r, t, sde_loop, mc_sample, g, f, verbose), 0., 0., t)[] #TODO:hardcode, not sure about t
-            end
-            b += b3 / K
-        end
-        a += (t - s) * (b / num)
+        verbose,
+        prob,
+        neumann_bc
+    ) where {xType, tType}
+    elxType = eltype(xType)
+    if L == 0
+        return zero(elxType)
     end
-            
-    for l in 2:(L-1)
-        b = 0.
+
+    x2 = similar(x)
+    _integrate(mc_sample!) ? x3 = similar(x) : x3 = nothing
+    p = prob.p
+
+    a = zero(elxType)
+    for l in 0:(min(L - 1, 1))
+        verbose && println("loop l")
+        b = zero(elxType)
         num = M^(L - l)
         for k in 1:num
-            r = s + (t - s) * rand()
-            x2 = sde_loop(x, s, r)
-            b2 = _ml_picard(M, l, K, x2, r, t, sde_loop, mc_sample, g, f, verbose)
-            b4 = _ml_picard(M, l - 1, K, x2, r, t, sde_loop, mc_sample, g, f, verbose)
-            b3 = 0.
-                # non local integration
+            verbose && println("loop k")
+            r = s + (t - s) * rand(tType)
+            _mlt_sde_loop!(x2, x, s, r, prob, neumann_bc)
+            b2 = _ml_picard(M, l, K, x2, r, t, mc_sample!, g, f, verbose, prob, neumann_bc)
+            b3 = zero(elxType)
+            # non local integration
             for h in 1:K
-                x3 = mc_sample(x)
-                x32 = x3
-                x34 = x3
-                b3 += f(x2, x32, b2, _ml_picard(M, l, K, x32, r, t, sde_loop, mc_sample, g, f, verbose), 0., 0., t)[] - 
-                    f(x2, x34, b4, _ml_picard(M, l - 1, K, x34, r, t, sde_loop, mc_sample, g, f, verbose),0., 0., t)[] #TODO:hardcode, not sure about t
+                verbose && println("loop h")
+                mc_sample!(x3, x2)
+                b3 += f(
+                    x2, x3, b2,
+                    _ml_picard(
+                        M, l, K, x3, r, t, mc_sample!, g, f, verbose,
+                        prob, neumann_bc
+                    ), nothing, nothing, p, t
+                )
             end
             b += b3 / K
         end
-        a += (t - s) * (b / num)
+        a += (t - s) * b / num
+    end
+
+    for l in 2:(L - 1)
+        b = zero(elxType)
+        num = M^(L - l)
+        for k in 1:num
+            r = s + (t - s) * rand(tType)
+            _mlt_sde_loop!(x2, x, s, r, prob, neumann_bc)
+            b2 = _ml_picard(M, l, K, x2, r, t, mc_sample!, g, f, verbose, prob, neumann_bc)
+            b4 = _ml_picard(
+                M,
+                l - 1,
+                K,
+                x2,
+                r,
+                t,
+                mc_sample!,
+                g,
+                f,
+                verbose,
+                prob,
+                neumann_bc
+            )
+            b3 = zero(elxType)
+            # non local integration
+            for h in 1:K
+                mc_sample!(x3, x2)
+                b3 += f(
+                    x2, x3, b2,
+                    _ml_picard(
+                        M, l, K, x3, r, t, mc_sample!, g, f, verbose,
+                        prob, neumann_bc
+                    ), nothing, nothing, p, t
+                ) -
+                    f(
+                    x2, x3, b4,
+                    _ml_picard(
+                        M, l - 1, K, x3, r,
+                        t, mc_sample!, g, f, verbose, prob, neumann_bc
+                    ), nothing, nothing, p, t
+                )
+            end
+            b += b3 / K
+        end
+        a += (t - s) * b / num
     end
 
     num = M^(L)
+    a2 = zero(elxType)
     for k in 1:num
         verbose && println("loop k3")
-        x2 = sde_loop(x, s, t)
-        a2 += g(x2)[]
+        _mlt_sde_loop!(x2, x, s, t, prob, neumann_bc)
+        a2 += g(x2)
     end
     a2 /= num
 
     return a + a2
 end
 
-_ml_picard(M::Int, L::Int, K::Int, x::Nothing, s::Real, t::Real, sde_loop, mc_sample, g, f, verbose::Bool) = nothing
+function _ml_picard(
+        M::Int, L::Int, K::Int, x::Nothing, s::Real, t::Real, mc_sample!, g, f,
+        verbose::Bool,
+        prob, neumann_bc
+    )
+    return nothing
+end
 
 function _ml_picard_mlt(
-    M::Int, # monte carlo integration
-    L::Int, # level
-    K::Int, # non local term monte carlo
-    x, # initial point
-    s::Real, # time
-    t::Real, # time
-    sde_loop, 
-    mc_sample,
-    g, 
-    f,
-    verbose::Bool
-    )
-    a = 0.
-    a2 = 0.
-    for l in 0:(min(L, 2) - 1)
-        verbose && println("loop l")
-        b = Threads.Atomic{Float64}(0.) 
-        num = M^(L - l) # ? why 0.5 in sebastian code?
-        @Threads.threads for k in 0:num
-            verbose && println("loop k")
-            r = s + (t - s) * rand()
-            x2 = sde_loop(x, s, r)
-            b2 = _ml_picard(M, l, K, x2, r, t, sde_loop, mc_sample, g, f, verbose)
-            b3 = 0.
-                # non local integration
-            for h in 1:K
-                verbose && println("loop h")
-                x3 = mc_sample(x)
-                b3 += f(x2, x3, b2, _ml_picard(M, l, K, x3, r, t, sde_loop, mc_sample, g, f, verbose), 0., 0., t)[] #TODO:hardcode, not sure about t
-            end
-        Threads.atomic_add!(b, b3 / K)
-        end
-        a += (t - s) * (b[] / num)
-    end
-            
-    for l in 2:(L-1)
-        b = Threads.Atomic{Float64}(0.) 
-        num = M^(L - l)
-        @Threads.threads for k in 1:num
-            r = s + (t - s) * rand()
-            x2 = sde_loop(x, s, r)
-            b2 = _ml_picard(M, l, K, x2, r, t, sde_loop, mc_sample, g, f, verbose)
-            b4 = _ml_picard(M, l - 1, K, x2, r, t, sde_loop, mc_sample, g, f, verbose)
-            b3 = 0.
-                # non local integration
-            for h in 1:K
-                x3 = mc_sample(x)
-                x32 = x3
-                x34 = x3
-                b3 += f(x2, x32, b2, _ml_picard(M, l, K, x32, r, t, sde_loop, mc_sample, g, f, verbose), 0., 0., t)[] - f(x2, x34, b4, _ml_picard(M, l - 1, K, x34, r, t, sde_loop, mc_sample, g, f, verbose),0., 0., t)[] #TODO:hardcode, not sure about t
-            end
-        Threads.atomic_add!(b, b3 / K)
-        end
-        a += (t - s) * (b[] / num)
-    end
+        M, # monte carlo integration
+        L, # level
+        K, # non local term monte carlo
+        x::xType, # initial point
+        s, # time
+        t, # time
+        mc_sample!,
+        g,
+        f,
+        verbose,
+        prob,
+        neumann_bc
+    ) where {xType}
+    elxType = eltype(xType)
 
+    # distributing tasks
+    NUM_THREADS = Threads.nthreads()
+    tasks = [
+        Threads.@spawn(
+            _ml_picard_call(
+                M, L, K, x, s, t, mc_sample!, g, f, verbose,
+                NUM_THREADS, thread_id, prob, neumann_bc
+            )
+        ) for thread_id in 1:NUM_THREADS
+    ]
+
+    # first level
     num = M^(L)
+    x2 = similar(x)
+    a2 = zero(elxType)
     for k in 1:num
         verbose && println("loop k3")
-        x2 = sde_loop(x, s, t)
-        a2 += g(x2)[]
+        _mlt_sde_loop!(x2, x, s, t, prob, neumann_bc)
+        a2 += g(x2)
     end
     a2 /= num
 
+    # fetching tasks
+    a = sum([fetch(t) for t in tasks])
+
     return a + a2
+end
+
+function _ml_picard_call(
+        M, # monte carlo integration
+        L, # level
+        K, # non local term monte carlo
+        x::xType, # initial point
+        s, # time
+        t::tType, # time
+        mc_sample!,
+        g,
+        f,
+        verbose,
+        NUM_THREADS,
+        thread_id,
+        prob,
+        neumann_bc
+    ) where {xType, tType}
+    x2 = similar(x)
+    _integrate(mc_sample!) ? x3 = similar(x) : x3 = nothing
+    p = prob.p
+    elxType = eltype(xType)
+
+    a = zero(elxType)
+    for l in 0:(min(L - 1, 1))
+        b = zero(elxType)
+        num = M^(L - l)
+        loop_num = _get_loop_num(M, num, thread_id, NUM_THREADS)
+        for k in 1:loop_num
+            verbose && println("loop k")
+            r = s + (t - s) * rand(tType)
+            _mlt_sde_loop!(x2, x, s, r, prob, neumann_bc)
+            b2 = _ml_picard(M, l, K, x2, r, t, mc_sample!, g, f, verbose, prob, neumann_bc)
+            b3 = zero(elxType)
+            for h in 1:K # non local integration
+                verbose && println("loop h")
+                mc_sample!(x3, x2)
+                b3 += f(
+                    x2, x3, b2,
+                    _ml_picard(
+                        M, l, K, x3, r, t, mc_sample!, g, f, verbose,
+                        prob, neumann_bc
+                    ), nothing, nothing, p, t
+                )
+            end
+            b += b3 / K
+        end
+        a += (t - s) * b / num
+    end
+
+    for l in 2:(L - 1)
+        b = zero(elxType)
+        num = M^(L - l)
+        loop_num = _get_loop_num(M, num, thread_id, NUM_THREADS)
+        for k in 1:loop_num
+            r = s + (t - s) * rand(tType)
+            _mlt_sde_loop!(x2, x, s, r, prob, neumann_bc)
+            b2 = _ml_picard(M, l, K, x2, r, t, mc_sample!, g, f, verbose, prob, neumann_bc)
+            b4 = _ml_picard(
+                M,
+                l - 1,
+                K,
+                x2,
+                r,
+                t,
+                mc_sample!,
+                g,
+                f,
+                verbose,
+                prob,
+                neumann_bc
+            )
+            b3 = zero(elxType)
+            # non local integration
+            for h in 1:K
+                mc_sample!(x3, x2)
+                b3 += f(
+                    x2,
+                    x3,
+                    b2,
+                    _ml_picard(
+                        M,
+                        l,
+                        K,
+                        x3,
+                        r,
+                        t,
+                        mc_sample!,
+                        g,
+                        f,
+                        verbose,
+                        prob,
+                        neumann_bc
+                    ),
+                    nothing,
+                    nothing,
+                    p,
+                    t
+                ) - f(
+                    x2,
+                    x3,
+                    b4,
+                    _ml_picard(
+                        M,
+                        l - 1,
+                        K,
+                        x3,
+                        r,
+                        t,
+                        mc_sample!,
+                        g,
+                        f,
+                        verbose,
+                        prob,
+                        neumann_bc
+                    ),
+                    nothing,
+                    nothing,
+                    p,
+                    t
+                ) #TODO:hardcode, not sure about t
+            end
+            b += b3 / K
+        end
+        a += (t - s) * b / num
+    end
+
+    return a
+end
+
+#decides how many iteration given thread id and num
+function _get_loop_num(M, num, thread_id, NUM_THREADS)
+    return if num < NUM_THREADS
+        # each thread only goes once through the loop
+        loop_num = thread_id > num ? 0 : 1
+    else
+        remainder = M % num
+        if (remainder > 0) && (thread_id <= remainder) # remainder > 0 iff num == M or num == 1
+            # each thread goes  num / NUM_THREADS + the remainder
+            loop_num = num / NUM_THREADS + 1
+        else
+            loop_num = num / NUM_THREADS
+        end
+    end
+end
+
+function _mlt_sde_loop!(
+        x2,
+        x,
+        s,
+        t,
+        prob,
+        neumann_bc
+    )
+    #randn! allows to save one allocation
+    dt = t - s
+    randn!(x2)
+    x2 .= x + (prob.μ(x, prob.p, t) .* dt .+ prob.σ(x, prob.p, t) .* sqrt(dt) .* x2)
+    return if !isnothing(neumann_bc)
+        x2 .= _reflect(x, x2, neumann_bc...)
+    end
 end
