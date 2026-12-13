@@ -13,6 +13,7 @@ using Statistics: mean
 import Flux
 using Flux: cpu, gpu
 using LinearAlgebra: dot
+using Mooncake: AutoMooncake
 using Functors: @functor
 using PrecompileTools: @compile_workload, @setup_workload
 import Tracker

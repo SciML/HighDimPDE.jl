@@ -191,7 +191,10 @@ function solve(
     losses = eltype(x0)[]
     verbose && println("DeepBSDE")
     for _ in 1:maxiters
-        gs = Flux.gradient(loss_n_sde, p3)
+        # Zygote's pullback for SciMLBase.responsible_map emits invalid LLVM IR
+        # on Julia 1.12, crashing during compilation. Mooncake has native ensemble
+        # rules and delegates the SDE adjoint to the existing TrackerAdjoint.
+        gs = Flux.gradient(loss_n_sde, AutoMooncake(), p3)
         Flux.update!(opt_state, p3, gs[1])
         save_everystep && push!(iters, u0(x0)[1])
         l = loss_n_sde(p3)
