@@ -284,7 +284,7 @@ function _ml_picard_call(
     for l in 0:(min(L - 1, 1))
         b = zero(elxType)
         num = M^(L - l)
-        loop_num = _get_loop_num(M, num, thread_id, NUM_THREADS)
+        loop_num = _get_loop_num(num, thread_id, NUM_THREADS)
         for k in 1:loop_num
             verbose && println("loop k")
             r = s + (t - s) * rand(tType)
@@ -310,7 +310,7 @@ function _ml_picard_call(
     for l in 2:(L - 1)
         b = zero(elxType)
         num = M^(L - l)
-        loop_num = _get_loop_num(M, num, thread_id, NUM_THREADS)
+        loop_num = _get_loop_num(num, thread_id, NUM_THREADS)
         for k in 1:loop_num
             r = s + (t - s) * rand(tType)
             _mlt_sde_loop!(x2, x, s, r, prob, neumann_bc)
@@ -387,20 +387,9 @@ function _ml_picard_call(
     return a
 end
 
-#decides how many iteration given thread id and num
-function _get_loop_num(M, num, thread_id, NUM_THREADS)
-    return if num < NUM_THREADS
-        # each thread only goes once through the loop
-        loop_num = thread_id > num ? 0 : 1
-    else
-        remainder = M % num
-        if (remainder > 0) && (thread_id <= remainder) # remainder > 0 iff num == M or num == 1
-            # each thread goes  num / NUM_THREADS + the remainder
-            loop_num = num / NUM_THREADS + 1
-        else
-            loop_num = num / NUM_THREADS
-        end
-    end
+# number of the `num` samples drawn by task `thread_id`
+function _get_loop_num(num, thread_id, NUM_THREADS)
+    return div(num, NUM_THREADS) + (thread_id <= rem(num, NUM_THREADS))
 end
 
 function _mlt_sde_loop!(
