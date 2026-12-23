@@ -11,7 +11,7 @@
   [57c578d5] HighDimPDE v3.0.1 `~/_work/HighDimPDE.jl/HighDimPDE.jl`
   [b2108857] Lux v1.33.0
   [42dfb2eb] OptimizationOptimisers v0.3.29
-  [0bca4576] SciMLBase v3.63.0
+  [0bca4576] SciMLBase v3.63.1
   [789caeaf] StochasticDiffEq v7.2.1
   [02a925ec] cuDNN v6.6.0
   [37e2e46d] LinearAlgebra</code></pre></details><details><summary>and using this machine and Julia version.</summary><pre class="documenter-example-output"><code class="nohighlight hljs ansi">Julia Version 1.10.14
@@ -120,15 +120,15 @@ Environment:
 ⌃ [63c18a36] KernelAbstractions v0.10.9
 ⌅ [4ee993da] KernelInterface v0.4.7
   [ba0b0d4f] Krylov v0.10.13
-  [2faa5264] LHLFactorization v2.5.0
-  [929cbde3] LLVM v10.12.0
+  [2faa5264] LHLFactorization v2.6.0
+  [929cbde3] LLVM v10.13.0
   [8b046642] LLVMLoopInfo v1.0.0
   [11f193de] LMDB v3.0.2
   [b964fa9f] LaTeXStrings v1.4.1
   [0e77f7df] LazilyInitializedFields v1.3.0
   [21706172] LazyJLLWrappers v1.2.7
   [87fe0de2] LineSearch v0.1.22
-  [7ed4a6bd] LinearSolve v5.22.0
+  [7ed4a6bd] LinearSolve v5.23.1
   [2ab3a3ac] LogExpFunctions v1.0.6
   [e6f89c97] LoggingExtras v1.3.0
   [b2108857] Lux v1.33.0
@@ -146,7 +146,7 @@ Environment:
   [423072a2] NVVM v0.1.1
   [77ba4419] NaNMath v1.2.0
   [8913a72c] NonlinearSolve v4.34.0
-  [be0214bd] NonlinearSolveBase v2.58.1
+  [be0214bd] NonlinearSolveBase v2.58.2
   [5959db7a] NonlinearSolveFirstOrder v2.11.2
   [9a2c21bd] NonlinearSolveQuasiNewton v1.17.2
   [26075421] NonlinearSolveSpectralMethods v1.9.1
@@ -166,7 +166,7 @@ Environment:
   [21216c6a] Preferences v1.6.1
   [08abe8d2] PrettyTables v3.5.1
   [43287f4e] PtrArrays v1.4.0
-  [0c0d3e7f] PureKLU v1.7.2
+  [0c0d3e7f] PureKLU v1.8.0
   [1fd47b50] QuadGK v2.11.3
   [74087812] Random123 v1.7.1
   [e6cf234a] RandomNumbers v1.6.0
@@ -179,12 +179,12 @@ Environment:
   [ae029012] Requires v1.3.1
   [ae5879a3] ResettableStacks v1.4.1
   [9fe22ead] RespecializeParams v1.3.1
-  [37e2e3b7] ReverseDiff v1.18.15
+  [37e2e3b7] ReverseDiff v1.18.16
   [79098fc4] Rmath v0.9.0
   [f2b01f46] Roots v3.0.18
   [7e49a35a] RuntimeGeneratedFunctions v0.5.28
   [71d1d633] SPIRVIntrinsics v1.6.2
-  [0bca4576] SciMLBase v3.63.0
+  [0bca4576] SciMLBase v3.63.1
   [19f34311] SciMLJacobianOperators v0.1.21
   [a6db7da4] SciMLLogging v2.1.1
   [c0aeaf25] SciMLOperators v1.30.7
@@ -204,7 +204,7 @@ Environment:
   [dc90abb0] SparseInverseSubset v0.1.3
   [0a514795] SparseMatrixColorings v0.4.30
   [276daf66] SpecialFunctions v2.9.2
-⌅ [d9f839d0] SpecializedDeepcopy v0.2.2
+⌅ [d9f839d0] SpecializedDeepcopy v0.2.3
   [aedffcd0] Static v1.4.7
   [0d7ed370] StaticArrayInterface v1.10.0
   [90137ffa] StaticArrays v1.9.26
@@ -223,7 +223,7 @@ Environment:
   [8c95a807] StochasticDiffEqMilstein v2.2.0
   [db241ea8] StochasticDiffEqROCK v2.2.0
   [49714585] StochasticDiffEqRODE v2.2.3
-  [af2a2fcd] StochasticDiffEqWeak v2.3.0
+  [af2a2fcd] StochasticDiffEqWeak v2.3.1
   [892a3eda] StringManipulation v0.6.1
   [09ab397b] StructArrays v0.7.5
   [53d494c1] StructIO v0.3.1
@@ -240,7 +240,7 @@ Environment:
   [781d530d] TruncatedStacktraces v1.4.0
   [013be700] UnsafeAtomics v0.4.0
   [d49dbf32] WeightInitializers v1.3.8
-  [e88e6eb3] Zygote v0.7.22
+  [e88e6eb3] Zygote v0.7.23
   [700de1a5] ZygoteRules v0.2.8
   [182d3088] cuBLAS v6.6.0
   [02a925ec] cuDNN v6.6.0
@@ -333,4 +333,4 @@ Environment:
   [8e850b90] libblastrampoline_jll v5.11.0+0
   [8e850ede] nghttp2_jll v1.70.0+0
   [3f19e933] p7zip_jll v17.8.3+0
-Info Packages marked with ⌃ and ⌅ have new versions available. Those with ⌃ may be upgradable, but those with ⌅ are restricted by compatibility constraints from upgrading. To see why use `status --outdated -m`</code></pre></details><p>You can also download the <a href="https://github.com/SciML/HighDimPDE.jl/tree/gh-pages/v3.0.1/assets/Manifest.toml">manifest</a> file and the <a href="https://github.com/SciML/HighDimPDE.jl/tree/gh-pages/v3.0.1/assets/Project.toml">project</a> file.</p></article><nav class="docs-footer"><a class="docs-footer-nextpage" href="getting_started/">Getting started »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Tuesday 22 December 2026 18:49">Tuesday 22 December 2026</span>. Using Julia version 1.10.14.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+Info Packages marked with ⌃ and ⌅ have new versions available. Those with ⌃ may be upgradable, but those with ⌅ are restricted by compatibility constraints from upgrading. To see why use `status --outdated -m`</code></pre></details><p>You can also download the <a href="https://github.com/SciML/HighDimPDE.jl/tree/gh-pages/v3.0.1/assets/Manifest.toml">manifest</a> file and the <a href="https://github.com/SciML/HighDimPDE.jl/tree/gh-pages/v3.0.1/assets/Project.toml">project</a> file.</p></article><nav class="docs-footer"><a class="docs-footer-nextpage" href="getting_started/">Getting started »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 23 December 2026 03:44">Wednesday 23 December 2026</span>. Using Julia version 1.10.14.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
