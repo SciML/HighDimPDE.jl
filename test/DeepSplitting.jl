@@ -166,7 +166,8 @@ end
             prob, alg, dt,
             verbose = false,
             use_cuda = use_cuda,
-            maxiters = 1000,
+            # 1000 iterations leaves the two independent fits on the 0.1 threshold.
+            maxiters = 1800,
             batch_size = batch_size,
             cuda_device = cuda_device
         )
