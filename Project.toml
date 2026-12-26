@@ -21,7 +21,7 @@ SciMLBase = "0bca4576-84f4-4d90-8ffe-ffa030f20462"
 SciMLSensitivity = "1ed8b502-d754-442c-8d5d-10ac956f44a1"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
-StochasticDiffEq = "789caeaf-c7a9-5a7d-9973-96adeb23e2a0"
+StochasticDiffEqLowOrder = "d15fe365-ce7f-450a-828a-7985bd5b681b"
 Tracker = "9f7883ad-71c0-57eb-9f7f-b5c9e6d3789c"
 Zygote = "e88e6eb3-aa80-5325-afca-941959d7151f"
 
@@ -48,6 +48,7 @@ SciMLTesting = "2.4"
 SparseArrays = "1.10, 1.11"
 Statistics = "1.10, 1.11"
 StochasticDiffEq = "7"
+StochasticDiffEqLowOrder = "2"
 Test = "1.10, 1.11"
 Tracker = "0.2.38"
 Zygote = "0.6.77, 0.7"
@@ -58,7 +59,8 @@ Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 Lux = "b2108857-7c20-44ae-9111-449ecde12c47"
 SafeTestsets = "1bc83da4-3b8d-516f-aca4-4fe02f6d838f"
 SciMLTesting = "09d9d899-5365-40a9-917a-5f67fddea283"
+StochasticDiffEq = "789caeaf-c7a9-5a7d-9973-96adeb23e2a0"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Distributions", "Lux", "Test", "SafeTestsets", "SciMLTesting"]
+test = ["Distributions", "Lux", "Test", "SafeTestsets", "SciMLTesting", "StochasticDiffEq"]

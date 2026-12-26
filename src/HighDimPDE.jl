@@ -22,7 +22,7 @@ using SciMLBase: AbstractODEAlgorithm, AbstractODEProblem, AbstractSciMLProblem,
 import SciMLBase: remake, solve
 import SciMLSensitivity
 using Statistics: mean
-using StochasticDiffEq: EM
+using StochasticDiffEqLowOrder: EM
 import Tracker
 import Zygote
 
