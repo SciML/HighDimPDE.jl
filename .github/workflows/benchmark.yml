@@ -28,5 +28,5 @@ jobs:
         with:
           julia-version: ${{ matrix.version }}
           script: "benchmark/run.jl"
-          extra-pkgs: "Flux,Lux,OptimizationOptimisers,SciMLBase,StableRNGs"
+          extra-pkgs: "Lux,OptimizationOptimisers,SciMLBase,StableRNGs"
           job-summary: true
