@@ -316,6 +316,30 @@ end
     end
 end
 
+@testset "MLP - Euler update with scalar and vector coefficients" begin
+    x = Float32[1, -2, 3]
+    dt = 0.25f0
+    noise = similar(x)
+    result = similar(x)
+    for drift in (0.125f0, Float32[-0.125, 0.25, 0.5]),
+            diffusion in (0.5f0, Float32[0.25, 0.5, 0.75])
+        prob = ParabolicPDEProblem(
+            Returns(drift), Returns(diffusion), x, (0.0f0, dt);
+            g = sum, f = (x, u, du, p, t) -> zero(u)
+        )
+        Random.seed!(17)
+        randn!(noise)
+        expected = map(eachindex(x)) do i
+            μ = drift isa Number ? drift : drift[i]
+            σ = diffusion isa Number ? diffusion : diffusion[i]
+            x[i] + (μ * dt + σ * sqrt(dt) * noise[i])
+        end
+        Random.seed!(17)
+        HighDimPDE._mlt_sde_loop!(result, x, 0.0f0, dt, prob, nothing)
+        @test result == expected
+    end
+end
+
 # Each Picard level divides its Monte Carlo sum by M^(L-l), so the serial and
 # multithreaded solvers must evaluate `f` the same number of times.
 @testset "MLP - multithreaded sample count" begin
