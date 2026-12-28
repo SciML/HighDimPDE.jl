@@ -51,6 +51,17 @@ end
 
 NNStopping(m; opt = Adam(0.1)) = NNStopping(m, opt)
 
+function _stopping_weighted_payoff(pred, payoffs)
+    u_sum = pred[1]
+    payout = u_sum * payoffs[2]
+    for i in 2:(length(payoffs) - 1)
+        res = pred[i] * (1 - u_sum)
+        u_sum += res
+        payout += res * payoffs[i + 1]
+    end
+    return payout
+end
+
 """
 $(TYPEDSIGNATURES)
 
@@ -121,17 +132,7 @@ function solve(
             st_ref[] = [o[2] for o in outs]
         end
         preds = reduce(vcat, [o[1] for o in outs])
-        un_gs = map(eachcol(preds), eachcol(G)) do pred, g_
-            local u_sum = pred[1]
-            uns = map(1:N) do i
-                i == 1 && return pred[i]
-                res = pred[i] * (1 - u_sum)
-                u_sum += res
-                return res
-            end
-
-            return sum(uns .* g_[2:end])
-        end
+        un_gs = map(_stopping_weighted_payoff, eachcol(preds), eachcol(G))
         return -1 * mean(un_gs)
     end
 
