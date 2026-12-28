@@ -404,7 +404,7 @@ function _mlt_sde_loop!(
     #randn! allows to save one allocation
     dt = t - s
     randn!(x2)
-    x2 .= x + (prob.μ(x, prob.p, t) .* dt .+ prob.σ(x, prob.p, t) .* sqrt(dt) .* x2)
+    x2 .= x .+ (prob.μ(x, prob.p, t) .* dt .+ prob.σ(x, prob.p, t) .* sqrt(dt) .* x2)
     return if !isnothing(neumann_bc)
         x2 .= _reflect(x, x2, neumann_bc...)
     end
