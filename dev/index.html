@@ -8,10 +8,10 @@
 \end{aligned}\]</p><p>where <span>$u \colon [0,T] \times \Omega \to \R$</span>, <span>$\Omega \subseteq \R^d$</span> is subject to initial and boundary conditions, and where <span>$d$</span> is large. These equations are defined using the <a href="api/#HighDimPDE.ParabolicPDEProblem"><code>ParabolicPDEProblem</code></a></p><div class="admonition is-info" id="Note-25028fb6dccaf59"><header class="admonition-header">Note<a class="admonition-anchor" href="#Note-25028fb6dccaf59" title="Permalink"></a></header><div class="admonition-body"><p>The difference between the two problems is that in Partial Integro Differential Equations, the integrand is integrated over <strong>x</strong>, while in Parabolic Integro Differential Equations, the function <code>f</code> is just evaluated for <code>x</code>.</p></div></div><p><strong>HighDimPDE.jl</strong> implements solver algorithms that break down the curse of dimensionality, including</p><ul><li><p>the <a href="DeepSplitting/#deepsplitting">Deep Splitting scheme</a></p></li><li><p>the <a href="MLP/#mlp">Multi-Level Picard iterations scheme</a></p></li><li><p><a href="DeepBSDE/#deepbsde">the Deep BSDE scheme</a>.</p></li><li><p><a href="NNKolmogorov/#nn_kolmogorov">NNKolmogorov</a> and <a href="NNParamKolmogorov/#nn_paramkolmogorov">NNParamKolmogorov</a> schemes for Kolmogorov PDEs.</p></li><li><p>[NNStopping] scheme for solving optimal stopping time problem.</p></li></ul><p>To make the most out of <strong>HighDimPDE.jl</strong>, we advise to first have a look at the</p><ul><li><a href="Feynman_Kac/#feynmankac">documentation on the Feynman Kac formula</a>,</li></ul><p>as all solver algorithms heavily rely on it.</p><h2 id="Algorithm-overview"><a class="docs-heading-anchor" href="#Algorithm-overview">Algorithm overview</a><a id="Algorithm-overview-1"></a><a class="docs-heading-anchor-permalink" href="#Algorithm-overview" title="Permalink"></a></h2><ul><li><ul><li><ul><li></li></ul></li></ul></li></ul><table><tr><th style="text-align: right">Features</th><th style="text-align: center"><code>DeepSplitting</code></th><th style="text-align: center"><code>MLP</code></th><th style="text-align: center"><code>DeepBSDE</code></th></tr><tr><td style="text-align: right">Time discretization free</td><td style="text-align: center">❌</td><td style="text-align: center">✅</td><td style="text-align: center">❌</td></tr><tr><td style="text-align: right">Mesh-free</td><td style="text-align: center">✅</td><td style="text-align: center">✅</td><td style="text-align: center">✅</td></tr><tr><td style="text-align: right">Single point <span>$x \in \R^d$</span> approximation</td><td style="text-align: center">✅</td><td style="text-align: center">✅</td><td style="text-align: center">✅</td></tr><tr><td style="text-align: right"><span>$d$</span>-dimensional cube <span>$[a,b]^d$</span> approximation</td><td style="text-align: center">✅</td><td style="text-align: center">❌</td><td style="text-align: center">✔️</td></tr><tr><td style="text-align: right">GPU</td><td style="text-align: center">✅</td><td style="text-align: center">❌</td><td style="text-align: center">✅</td></tr><tr><td style="text-align: right">Gradient non-linearities</td><td style="text-align: center">✔️</td><td style="text-align: center">❌</td><td style="text-align: center">✅</td></tr></table><p>✔️ : will be supported in the future</p><h2 id="Reproducibility"><a class="docs-heading-anchor" href="#Reproducibility">Reproducibility</a><a id="Reproducibility-1"></a><a class="docs-heading-anchor-permalink" href="#Reproducibility" title="Permalink"></a></h2><details><summary>The documentation of this SciML package was built using these direct dependencies,</summary><pre class="documenter-example-output"><code class="nohighlight hljs ansi">Status `~/_work/HighDimPDE.jl/HighDimPDE.jl/docs/Project.toml`
   [052768ef] CUDA v6.6.0
   [e30172f5] Documenter v1.20.0
-  [57c578d5] HighDimPDE v3.0.4 `~/_work/HighDimPDE.jl/HighDimPDE.jl`
+  [57c578d5] HighDimPDE v3.0.5 `~/_work/HighDimPDE.jl/HighDimPDE.jl`
   [b2108857] Lux v1.33.0
   [42dfb2eb] OptimizationOptimisers v0.3.29
-  [0bca4576] SciMLBase v3.63.10
+  [0bca4576] SciMLBase v3.63.11
   [789caeaf] StochasticDiffEq v7.2.1
   [02a925ec] cuDNN v6.6.0
   [37e2e46d] LinearAlgebra</code></pre></details><details><summary>and using this machine and Julia version.</summary><pre class="documenter-example-output"><code class="nohighlight hljs ansi">Julia Version 1.10.14
@@ -29,7 +29,7 @@ Environment:
   JULIA_CPU_THREADS = 8
   JULIA_NUM_PRECOMPILE_TASKS = 8
   JULIA_PKG_SERVER = http://pkg-cache.pkg-cache.svc.cluster.local</code></pre></details><details><summary>A more complete overview of all dependencies and their versions is also provided.</summary><pre class="documenter-example-output"><code class="nohighlight hljs ansi">Status `~/_work/HighDimPDE.jl/HighDimPDE.jl/docs/Manifest.toml`
-  [47edcb42] ADTypes v1.25.1
+  [47edcb42] ADTypes v1.25.2
   [14f7f29c] AMD v0.5.4
   [a4c015fc] ANSIColoredPrinters v0.0.1
   [621f4979] AbstractFFTs v1.5.0
@@ -43,7 +43,7 @@ Environment:
   [4fba245c] ArrayInterface v7.31.0
   [a9b6321e] Atomix v1.7.0
   [ab4f0b2a] BFloat16s v0.6.6
-  [b2a6c25c] BinaryHeaps v1.1.0
+  [b2a6c25c] BinaryHeaps v1.2.0
   [70df07ce] BracketingNonlinearSolve v1.17.0
   [fa961155] CEnum v1.0.0
   [2a0fbf3d] CPUSummary v0.2.7
@@ -52,17 +52,17 @@ Environment:
   [9ec180c6] CUDATools v6.6.0
   [1af6417a] CUDA_Runtime_Discovery v2.1.2
   [9e67e8f6] CUPTI v6.6.0
-  [082447d4] ChainRules v1.74.16
+  [082447d4] ChainRules v1.74.17
   [d360d2e6] ChainRulesCore v1.27.1
   [944b1d66] CodecZlib v0.7.9
   [38540f10] CommonSolve v0.2.15
   [bbf7d656] CommonSubexpressions v0.3.1
-  [f70d9fcc] CommonWorldInvalidations v1.2.4
+  [f70d9fcc] CommonWorldInvalidations v1.3.0
   [34da2185] Compat v4.18.1
   [9db33cc3] CompilerCaching v0.6.1
   [b0b7db55] ComponentArrays v0.15.58
   [a33af91c] CompositionsBase v0.1.2
-  [2569d6c7] ConcreteStructs v0.2.11
+  [2569d6c7] ConcreteStructs v0.2.12
   [187b0558] ConstructionBase v1.6.1
   [adafc99b] CpuId v0.3.3
   [a8cc5b0e] Crayons v4.2.0
@@ -70,8 +70,8 @@ Environment:
   [864edb3b] DataStructures v0.19.7
   [e2d170a0] DataValueInterfaces v1.0.0
   [8bb1440f] DelimitedFiles v1.9.1
-  [2b5f629d] DiffEqBase v7.23.5
-  [459566f4] DiffEqCallbacks v4.20.3
+  [2b5f629d] DiffEqBase v7.23.6
+  [459566f4] DiffEqCallbacks v4.20.5
   [77a26b50] DiffEqNoiseProcess v5.36.8
   [163ba53b] DiffResults v1.1.0
   [b552c78f] DiffRules v1.18.1
@@ -81,7 +81,7 @@ Environment:
 ⌅ [ffbed154] DocStringExtensions v0.9.5
   [e30172f5] Documenter v1.20.0
   [4e289a0a] EnumX v1.0.7
-  [7da242da] Enzyme v0.13.238
+  [7da242da] Enzyme v0.13.242
   [f151be2c] EnzymeCore v0.8.31
   [e2ba6199] ExprTools v0.1.11
   [21656369] ExpressionExplorer v1.1.6
@@ -92,19 +92,19 @@ Environment:
   [64ca27bc] FindFirstFunctions v3.4.3
   [6a86dc24] FiniteDiff v2.33.1
   [f6369f11] ForwardDiff v1.5.1
-  [f62d2435] FunctionProperties v1.2.1
+  [f62d2435] FunctionProperties v1.2.3
   [069b7b12] FunctionWrappers v1.1.3
-  [77dc65aa] FunctionWrappersWrappers v1.13.1
+  [77dc65aa] FunctionWrappersWrappers v1.13.2
   [d9f16b24] Functors v0.5.5
 ⌅ [0c68f7d7] GPUArrays v12.5.0
   [46192b85] GPUArraysCore v0.2.2
-  [61eb1bfa] GPUCompiler v2.33.2
+  [61eb1bfa] GPUCompiler v2.33.3
   [096a3bc2] GPUToolbox v3.12.0
   [a0844989] Gamma v1.2.2
   [d7ba0133] Git v1.6.0
   [86223c79] Graphs v1.15.0
   [076d061b] HashArrayMappedTries v0.2.0
-  [57c578d5] HighDimPDE v3.0.4 `~/_work/HighDimPDE.jl/HighDimPDE.jl`
+  [57c578d5] HighDimPDE v3.0.5 `~/_work/HighDimPDE.jl/HighDimPDE.jl`
   [34004b35] HypergeometricFunctions v0.3.31
   [b5f81e59] IOCapture v1.0.0
   [7869d1d1] IRTools v0.4.27
@@ -121,15 +121,15 @@ Environment:
 ⌃ [63c18a36] KernelAbstractions v0.10.9
 ⌅ [4ee993da] KernelInterface v0.4.7
   [ba0b0d4f] Krylov v0.10.14
-  [2faa5264] LHLFactorization v2.6.0
-  [929cbde3] LLVM v10.14.3
+  [2faa5264] LHLFactorization v2.6.1
+  [929cbde3] LLVM v10.14.4
   [8b046642] LLVMLoopInfo v1.0.0
   [11f193de] LMDB v3.0.2
   [b964fa9f] LaTeXStrings v1.4.1
   [0e77f7df] LazilyInitializedFields v1.3.0
-  [21706172] LazyJLLWrappers v1.2.7
+  [21706172] LazyJLLWrappers v1.2.8
   [87fe0de2] LineSearch v0.1.26
-  [7ed4a6bd] LinearSolve v5.26.7
+  [7ed4a6bd] LinearSolve v5.26.11
   [2ab3a3ac] LogExpFunctions v1.0.6
   [e6f89c97] LoggingExtras v1.3.0
   [b2108857] Lux v1.33.0
@@ -138,7 +138,7 @@ Environment:
   [7e8f7934] MLDataDevices v1.18.2
   [1914dd2f] MacroTools v0.5.17
   [d0879d2d] MarkdownAST v0.1.3
-  [bb5d69b7] MaybeInplace v0.1.9
+  [bb5d69b7] MaybeInplace v0.1.10
   [e1d29d7a] Missings v1.2.1
   [46d2c3a1] MuladdMacro v0.2.9
   [872c559c] NNlib v0.9.62
@@ -147,9 +147,9 @@ Environment:
   [423072a2] NVVM v0.1.1
   [77ba4419] NaNMath v1.2.0
   [8913a72c] NonlinearSolve v4.34.2
-  [be0214bd] NonlinearSolveBase v2.59.5
+  [be0214bd] NonlinearSolveBase v2.60.0
   [5959db7a] NonlinearSolveFirstOrder v2.11.5
-  [9a2c21bd] NonlinearSolveQuasiNewton v1.17.2
+  [9a2c21bd] NonlinearSolveQuasiNewton v1.17.3
   [26075421] NonlinearSolveSpectralMethods v1.9.1
   [d8793406] ObjectFile v0.6.5
   [3bd65402] Optimisers v0.4.14
@@ -157,17 +157,17 @@ Environment:
   [42dfb2eb] OptimizationOptimisers v0.3.29
   [bac558e1] OrderedCollections v2.0.3
   [bbf590c4] OrdinaryDiffEqCore v4.23.5
-  [4302a76b] OrdinaryDiffEqDifferentiation v3.16.4
+  [4302a76b] OrdinaryDiffEqDifferentiation v3.16.5
   [127b3ac7] OrdinaryDiffEqNonlinearSolve v2.13.2
   [90014a1f] PDMats v0.11.41
   [69de0a69] Parsers v3.0.6
-  [e409e4f3] PoissonRandom v0.4.16
-  [d236fae5] PreallocationTools v1.7.4
+  [e409e4f3] PoissonRandom v0.4.17
+  [d236fae5] PreallocationTools v1.8.0
 ⌅ [aea7be01] PrecompileTools v1.2.1
   [21216c6a] Preferences v1.6.1
   [08abe8d2] PrettyTables v3.5.1
   [43287f4e] PtrArrays v1.4.0
-  [0c0d3e7f] PureKLU v1.8.0
+  [0c0d3e7f] PureKLU v1.8.1
   [1fd47b50] QuadGK v2.11.3
   [74087812] Random123 v1.7.1
   [e6cf234a] RandomNumbers v1.6.0
@@ -178,18 +178,18 @@ Environment:
   [189a3867] Reexport v1.2.2
   [2792f1a3] RegistryInstances v0.1.0
   [ae029012] Requires v1.3.1
-  [ae5879a3] ResettableStacks v1.4.1
+  [ae5879a3] ResettableStacks v1.4.2
   [9fe22ead] RespecializeParams v1.3.1
   [37e2e3b7] ReverseDiff v1.18.16
   [79098fc4] Rmath v0.9.0
   [f2b01f46] Roots v3.0.18
   [7e49a35a] RuntimeGeneratedFunctions v0.5.29
-  [71d1d633] SPIRVIntrinsics v1.6.2
-  [0bca4576] SciMLBase v3.63.10
+  [71d1d633] SPIRVIntrinsics v1.7.0
+  [0bca4576] SciMLBase v3.63.11
   [19f34311] SciMLJacobianOperators v0.1.21
   [a6db7da4] SciMLLogging v2.1.2
-  [c0aeaf25] SciMLOperators v1.31.2
-  [431bcebd] SciMLPublic v1.3.1
+  [c0aeaf25] SciMLOperators v1.32.1
+  [431bcebd] SciMLPublic v1.3.2
   [1ed8b502] SciMLSensitivity v7.120.0
   [53ae85a6] SciMLStructures v1.10.7
   [7e506255] ScopedValues v1.6.2
@@ -200,7 +200,7 @@ Environment:
   [699a6c99] SimpleTraits v0.9.6
   [ed01d8cd] Sobol v1.5.0
   [a2af1166] SortingAlgorithms v1.2.3
-  [a57abbd0] SparseColumnPivotedQR v2.2.1
+  [a57abbd0] SparseColumnPivotedQR v2.2.2
   [9f842d2f] SparseConnectivityTracer v1.2.5
   [dc90abb0] SparseInverseSubset v0.1.3
   [0a514795] SparseMatrixColorings v0.4.30
@@ -335,4 +335,4 @@ Environment:
   [8e850b90] libblastrampoline_jll v5.11.0+0
   [8e850ede] nghttp2_jll v1.70.0+0
   [3f19e933] p7zip_jll v17.8.3+0
-Info Packages marked with ⌃ and ⌅ have new versions available. Those with ⌃ may be upgradable, but those with ⌅ are restricted by compatibility constraints from upgrading. To see why use `status --outdated -m`</code></pre></details><p>You can also download the <a href="https://github.com/SciML/HighDimPDE.jl/tree/gh-pages/v3.0.4/assets/Manifest.toml">manifest</a> file and the <a href="https://github.com/SciML/HighDimPDE.jl/tree/gh-pages/v3.0.4/assets/Project.toml">project</a> file.</p></article><nav class="docs-footer"><a class="docs-footer-nextpage" href="getting_started/">Getting started »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Monday 28 December 2026 21:50">Monday 28 December 2026</span>. Using Julia version 1.10.14.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+Info Packages marked with ⌃ and ⌅ have new versions available. Those with ⌃ may be upgradable, but those with ⌅ are restricted by compatibility constraints from upgrading. To see why use `status --outdated -m`</code></pre></details><p>You can also download the <a href="https://github.com/SciML/HighDimPDE.jl/tree/gh-pages/v3.0.5/assets/Manifest.toml">manifest</a> file and the <a href="https://github.com/SciML/HighDimPDE.jl/tree/gh-pages/v3.0.5/assets/Project.toml">project</a> file.</p></article><nav class="docs-footer"><a class="docs-footer-nextpage" href="getting_started/">Getting started »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 30 December 2026 02:06">Wednesday 30 December 2026</span>. Using Julia version 1.10.14.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
