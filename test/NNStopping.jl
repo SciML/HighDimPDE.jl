@@ -3,8 +3,30 @@ println("Optimal Stopping Time Test")
 using HighDimPDE
 using SciMLBase: solve
 using Statistics
+using Zygote: gradient
 
 using Random
+@testset "NNStopping weighted payoff and gradient" begin
+    weighted_payoff = HighDimPDE._stopping_weighted_payoff
+    for T in (Float32, Float64), first_prediction in (T(0.25), one(T))
+        pred = T[first_prediction, 0.5, 0.75]
+        payoffs = T[100, 2, 4, 8]
+        p, q, r = pred
+        later_payoff = q * payoffs[3] + (1 - q) * r * payoffs[4]
+        expected = p * payoffs[2] + (1 - p) * later_payoff
+        expected_gradient = T[
+            payoffs[2] - later_payoff,
+            (1 - p) * (payoffs[3] - r * payoffs[4]),
+            (1 - p) * (1 - q) * payoffs[4],
+        ]
+        @test weighted_payoff(pred, payoffs) ≈ expected
+        @test only(gradient(p -> weighted_payoff(p, payoffs), pred)) ≈ expected_gradient
+    end
+
+    @test weighted_payoff([0.25], [100.0, 2.0]) == 0.5
+    @test_throws BoundsError weighted_payoff(Float64[], [100.0])
+end
+
 Random.seed!(101)
 # Bermudan Max-Call Standard Example
 d = 3
