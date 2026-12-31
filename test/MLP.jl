@@ -260,7 +260,7 @@ end
     for d in [1, 2, 5]
         x = fill(0.0e0, d)
 
-        alg = MLP(M = 4, K = 10, L = 4, mc_sample = NormalSampling(σ_sampling))
+        alg = MLP(M = 5, K = 10, L = 4, mc_sample = NormalSampling(σ_sampling))
 
         g(x) = (2 * π)^(-d / 2) * ss0^(-d * 5.0e-1) * exp.(-5.0e-1 * sum(x .^ 2.0e0 / ss0)) # initial condition
         m(x) = -5.0e-1 * sum(x .^ 2)
@@ -314,4 +314,46 @@ end
         println("rel_error_l2 = ", e_l2, "\n")
         @test e_l2 < 0.1
     end
+end
+
+@testset "MLP - Euler update with scalar and vector coefficients" begin
+    x = Float32[1, -2, 3]
+    dt = 0.25f0
+    noise = similar(x)
+    result = similar(x)
+    for drift in (0.125f0, Float32[-0.125, 0.25, 0.5]),
+            diffusion in (0.5f0, Float32[0.25, 0.5, 0.75])
+        prob = ParabolicPDEProblem(
+            Returns(drift), Returns(diffusion), x, (0.0f0, dt);
+            g = sum, f = (x, u, du, p, t) -> zero(u)
+        )
+        Random.seed!(17)
+        randn!(noise)
+        expected = map(eachindex(x)) do i
+            μ = drift isa Number ? drift : drift[i]
+            σ = diffusion isa Number ? diffusion : diffusion[i]
+            x[i] + (μ * dt + σ * sqrt(dt) * noise[i])
+        end
+        Random.seed!(17)
+        HighDimPDE._mlt_sde_loop!(result, x, 0.0f0, dt, prob, nothing)
+        @test result == expected
+    end
+end
+
+# Each Picard level divides its Monte Carlo sum by M^(L-l), so the serial and
+# multithreaded solvers must evaluate `f` the same number of times.
+@testset "MLP - multithreaded sample count" begin
+    function ncalls_f(multithreading)
+        calls = Threads.Atomic{Int}(0)
+        f(y, v_y, ∇v_y, p, t) = (Threads.atomic_add!(calls, 1); zero(v_y))
+        μ(x, p, t) = 0.0
+        σ(x, p, t) = 0.1
+        prob = ParabolicPDEProblem(μ, σ, zeros(2), (0.0, 0.5); g = sum, f)
+        solve(prob, MLP(M = 3, L = 4, K = 2); multithreading)
+        return calls[]
+    end
+    n_serial = ncalls_f(false)
+    n_threaded = ncalls_f(true)
+    println("ncalls_f serial=$n_serial threaded=$n_threaded nthreads=$(Threads.nthreads())")
+    @test n_threaded == n_serial
 end
