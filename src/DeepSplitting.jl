@@ -78,9 +78,9 @@ function solve(
     )
     cdev = cpu_device()
     if use_cuda
-        if CUDA.functional()
+        if CUDACore.functional()
             @info "Training on CUDA GPU"
-            CUDA.allowscalar(false)
+            GPUArraysCore.allowscalar(false)
             !isnothing(cuda_device) ? CUDA.device!(cuda_device) : nothing
             _device = gpu_device()
         else

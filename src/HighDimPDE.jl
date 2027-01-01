@@ -5,9 +5,11 @@ module HighDimPDE
 using ADTypes: AutoZygote
 using ComponentArrays: ComponentArray, ComponentVector, getaxes
 import CUDA
+import CUDACore
 import DocStringExtensions
 using DocStringExtensions: SIGNATURES, TYPEDSIGNATURES
 using Functors: @functor, fmap
+import GPUArraysCore
 using LinearAlgebra: dot
 using LuxCore: StatefulLuxLayer, apply, setup, testmode
 using MLDataDevices: cpu_device, gpu_device
