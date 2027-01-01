@@ -7,6 +7,7 @@ using SafeTestsets
 # It therefore cannot be a separate folder of files, so this uses explicit-args
 # run_tests rather than folder discovery.
 function core_body()
+    @safetestset "Optimization Enzyme extension" include("OptimizationEnzyme.jl")
     @safetestset "ProblemConstructors" include("ProblemConstructor.jl")
     @safetestset "reflect" include("reflect.jl")
     @safetestset "MLP" include("MLP.jl")
