@@ -8,6 +8,12 @@ using HighDimPDE
 const cpu = MLDataDevices.cpu_device()
 const gpu = MLDataDevices.gpu_device()
 
+@testset "CUDA extension registered" begin
+    # Outside the CUDA.functional() guard so the downgrade lane catches a missing
+    # MLDataDevices CUDA extension even on machines without a GPU.
+    @test MLDataDevices.get_device_type(CUDA.CuArray{Float32, 1}) <: MLDataDevices.CUDADevice
+end
+
 @testset "CPU reflect methods" begin
     # testing reflection on batchsize 0
     d = 10
